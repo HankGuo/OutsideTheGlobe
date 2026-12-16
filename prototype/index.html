@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OUTSIDE THE GLOBE — Spatial Study 01</title>
+<style>
+  :root{ --ink:#DCEFF2; --dim:#6C8A92; --amber:#FFB866; --cyan:#5EE7D0; --line:rgba(140,200,210,.22); }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#040B10;color:var(--ink);overflow:hidden;
+    font:400 12px/1.6 ui-sans-serif,-apple-system,"SF Pro Display","PingFang SC",Inter,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  #gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+  .ui{position:fixed;z-index:2;pointer-events:none;letter-spacing:.18em;text-transform:uppercase}
+  .tl{top:34px;left:40px}
+  .tl b{display:block;font-weight:500;font-size:13px;letter-spacing:.34em}
+  .tl span{color:var(--dim);font-size:10px;letter-spacing:.24em}
+  .tr{top:36px;right:40px;text-align:right;color:var(--dim);font-size:10px;letter-spacing:.22em}
+  .tr i{font-style:normal;color:var(--cyan)}
+  .bl{bottom:40px;left:40px}
+  .phase{display:flex;align-items:baseline;gap:14px;margin-bottom:12px}
+  .num{font-size:44px;font-weight:200;letter-spacing:.02em;line-height:1;color:var(--amber);
+       font-variant-numeric:tabular-nums}
+  .txt b{font-weight:500;font-size:13px;letter-spacing:.30em}
+  .txt span{display:block;color:var(--dim);font-size:10px;letter-spacing:.2em;margin-top:4px}
+  .bar{width:270px;height:1px;background:var(--line);position:relative;margin-top:20px}
+  .bar i{position:absolute;left:0;top:-1px;height:3px;background:var(--amber);width:0;box-shadow:0 0 12px rgba(255,184,102,.7)}
+  .bar em{position:absolute;top:-3px;width:1px;height:7px;background:var(--line);font-style:normal}
+  .br{bottom:40px;right:40px;text-align:right;color:var(--dim);font-size:10px;letter-spacing:.2em}
+  .tools{position:fixed;z-index:3;bottom:38px;left:50%;transform:translateX(-50%);display:flex;gap:22px;align-items:center}
+  .tools input{width:118px;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);
+    text-align:center;font:400 11px/2 ui-sans-serif,sans-serif;letter-spacing:.3em;text-transform:uppercase;outline:none}
+  .tools input:focus{border-bottom-color:var(--amber)}
+  .tools button{background:none;border:1px solid var(--line);color:var(--dim);padding:8px 16px;
+    font:400 10px/1 ui-sans-serif,sans-serif;letter-spacing:.22em;text-transform:uppercase;cursor:pointer;transition:.2s}
+  .tools button:hover{color:var(--ink);border-color:var(--cyan)}
+  #err{position:fixed;z-index:9;left:20px;top:20px;right:20px;color:#FF8A7A;font:11px/1.5 ui-monospace,monospace;display:none;white-space:pre-wrap}
+  @media(max-width:720px){.tl{top:20px;left:20px}.tr{display:none}.bl{bottom:100px;left:20px}.br{display:none}.tools{gap:10px}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="err"></div>
+
+<div class="ui tl"><b>Outside the Globe</b><span>Spatial Study 01 / PICO OS 6</span></div>
+<div class="ui tr">Cloud Crystal · Volumetric Light · GPU Particles<br><i>SDK 6.3.4</i> / 15s loop</div>
+<div class="ui bl">
+  <div class="phase"><div class="num" id="num">01</div><div class="txt"><b id="ptitle">落下</b><span id="psub">Arrival</span></div></div>
+  <div class="bar"><i id="fill"></i><em style="left:16%"></em><em style="left:30%"></em><em style="left:74%"></em><em style="left:94%"></em></div>
+</div>
+<div class="ui br">Fresnel / Dispersion / Raymarched Point Cloud<br><span id="clock">00:00 / 00:15</span></div>
+
+<div class="tools">
+  <input id="name" maxlength="16" value="HANK" aria-label="铭牌名字">
+  <button id="replay">摇醒它</button>
+  <button id="save">导出这一帧</button>
+</div>
+
+<script id="vs" type="x-shader/x-vertex">
+attribute vec2 aPos;
+void main(){ gl_Position=vec4(aPos,0.0,1.0); }
+</script>
+
+<script id="fs" type="x-shader/x-fragment">
+precision highp float;
+uniform vec2 uRes;
+uniform float uTime, uBloom, uReveal, uShake, uArrive;
+
+float h11(float n){ return fract(sin(n)*43758.5453123); }
+vec3 h33(vec3 p){
+  p=vec3(dot(p,vec3(127.1,311.7,74.7)),dot(p,vec3(269.5,183.3,246.1)),dot(p,vec3(113.5,271.9,124.6)));
+  return fract(sin(p)*43758.5453123);
+}
+float vnoise(vec3 p){
+  vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  float a=h11(dot(i+vec3(0,0,0),vec3(1.,57.,113.)));
+  float b=h11(dot(i+vec3(1,0,0),vec3(1.,57.,113.)));
+  float c=h11(dot(i+vec3(0,1,0),vec3(1.,57.,113.)));
+  float d=h11(dot(i+vec3(1,1,0),vec3(1.,57.,113.)));
+  float e=h11(dot(i+vec3(0,0,1),vec3(1.,57.,113.)));
+  float g=h11(dot(i+vec3(1,0,1),vec3(1.,57.,113.)));
+  float j=h11(dot(i+vec3(0,1,1),vec3(1.,57.,113.)));
+  float k=h11(dot(i+vec3(1,1,1),vec3(1.,57.,113.)));
+  return mix(mix(mix(a,b,f.x),mix(c,d,f.x),f.y),mix(mix(e,g,f.x),mix(j,k,f.x),f.y),f.z);
+}
+float fbm(vec3 p){ return 0.55*vnoise(p)+0.30*vnoise(p*2.07)+0.15*vnoise(p*4.13); }
+
+vec3 env(vec3 d){
+  vec3 col=mix(vec3(0.010,0.028,0.042),vec3(0.024,0.080,0.105),smoothstep(-0.5,0.9,d.y));
+  float a=fbm(vec3(d.x*2.4,d.y*3.2,uTime*0.045));
+  col+=vec3(0.07,0.38,0.36)*pow(max(0.0,a-0.46),2.0)*smoothstep(-0.25,0.6,d.y)*4.6;
+  vec3 sp=floor(d*280.0);
+  col+=vec3(0.65,0.88,1.0)*step(0.9987,h11(dot(sp,vec3(1.,57.,113.))))*0.55;
+  return col;
+}
+
+void main(){
+  vec2 uv=(gl_FragCoord.xy-0.5*uRes)/uRes.y;
+  vec3 ro=vec3(0.0,0.15,3.45+uBloom*0.85);
+  ro.x+=sin(uTime*0.13)*0.11; ro.y+=cos(uTime*0.10)*0.05;
+  vec3 ww=normalize(vec3(0.0,0.0,0.0)-ro);
+  vec3 uu=normalize(cross(vec3(0.0,1.0,0.0),ww));
+  vec3 vv=cross(ww,uu);
+  vec3 rd=normalize(uv.x*uu+uv.y*vv+1.55*ww);
+
+  float R=0.66*(1.0+uBloom*0.52-uReveal*0.40);
+  vec3 C=vec3(0.0,0.02*sin(uTime*0.4),0.0);
+  vec3 oc=ro-C;
+  float b=dot(oc,rd), c=dot(oc,oc)-R*R, disc=b*b-c;
+  float t0=0.0, t1=0.0;
+  if(disc>0.0){ float s=sqrt(disc); t0=max(-b-s,0.0); t1=-b+s; }
+
+  vec3 col=env(rd);
+
+  // MR 空间网格：地面平面上的细线，给「落在真实桌面」一个尺度参照
+  if(rd.y<-0.001){
+    float tf=(-0.74-ro.y)/rd.y;
+    if(tf>0.0 && (disc<=0.0 || tf<t0)){
+      vec3 fp=ro+rd*tf;
+      vec2 g=abs(fract(fp.xz*0.55)-0.5);
+      float line=smoothstep(0.47,0.5,max(g.x,g.y));
+      float fade=exp(-tf*0.15);
+      col+=vec3(0.05,0.22,0.24)*line*fade*0.75;
+    }
+  }
+
+  // 体积光锥：从上方投下的冷光，随溢出阶段张开
+  float width=0.08+0.34*max(0.0,0.62-uv.y)+uBloom*0.18;
+  float beam=exp(-pow(abs(uv.x)/width,2.0))*smoothstep(-0.55,0.7,uv.y);
+  col+=vec3(0.18,0.55,0.66)*beam*(0.020+0.13*uBloom);
+
+  if(disc>0.0 && t1>t0){
+    vec3 n=normalize((ro+rd*t0)-C);
+    float fres=pow(1.0-max(dot(-rd,n),0.0),3.0);
+    vec3 rr=refract(rd,n,0.94);
+    float disp=0.010+0.022*uShake;
+    vec3 inside=vec3(env(normalize(rr+vec3(disp,0.0,0.0))).r,
+                     env(rr).g,
+                     env(normalize(rr-vec3(disp,0.0,0.0))).b);
+    // 折射方向上读到的「球内微缩世界」：极光带 + 雪原地平线 + 暖窗
+    vec3 ir=normalize(rr);
+    float aur=fbm(vec3(ir.x*3.2,ir.y*2.4,uTime*0.06));
+    inside+=vec3(0.14,0.62,0.58)*pow(max(0.0,aur-0.44),2.0)*4.2*smoothstep(-0.05,0.85,ir.y);
+    inside+=vec3(0.52,0.78,0.88)*exp(-pow((ir.y+0.26)/0.17,2.0))*0.30;
+    float win=step(0.992,h11(dot(floor(ir.xy*34.0),vec2(1.0,57.0))))*smoothstep(0.0,-0.45,ir.y);
+    inside+=vec3(1.0,0.62,0.30)*win*0.55;
+
+    // 球内体积积分：只保留冷雾与暖核，雪点走屏幕空间点精灵层
+    vec3 acc=vec3(0.0);
+    float dt=(t1-t0)/32.0;
+    for(int i=0;i<32;i++){
+      vec3 q=(ro+rd*(t0+(float(i)+0.5)*dt)-C)/R;
+      acc+=vec3(0.05,0.21,0.25)*(0.010+0.020*uBloom)*dt;
+      acc+=vec3(1.0,0.56,0.24)*exp(-length(q)*2.7)*0.020*(1.0+2.6*uBloom)*dt;
+    }
+
+    vec3 glass=inside*1.25+acc*3.6+vec3(0.34,0.86,0.92)*fres*(0.30+0.75*uBloom);
+    vec3 L=normalize(vec3(-0.62,0.82,0.55));
+    float spec=pow(max(dot(reflect(-L,n),-rd),0.0),110.0);
+    glass+=vec3(1.0,0.87,0.72)*spec*(0.55+uBloom*1.4);
+    glass+=vec3(0.95,0.62,0.32)*pow(max(dot(n,L),0.0),4.0)*0.055*(1.0+uBloom);
+    col=mix(col,glass,clamp(0.62+fres*0.34+uBloom*0.10,0.0,1.0));
+  }
+
+  // 球内雪点：清晰的稀疏点精灵，带下落与摇醒阶段的涡旋
+  float pr=R*1.55/ro.z;
+  float mask=smoothstep(pr,pr-0.012,length(uv));
+  vec2 sg=uv*64.0;
+  sg.y+=uTime*(0.55+2.2*uShake);
+  float swa=uShake*0.9;
+  sg=mat2(cos(swa),-sin(swa),sin(swa),cos(swa))*sg;
+  vec2 sc=floor(sg), sf=fract(sg)-0.5;
+  vec3 sr=h33(vec3(sc,7.0));
+  float sd=length(sf-(sr.xy-0.5)*0.6);
+  float sl=smoothstep(0.075,0.0,sd)*step(0.80,sr.z);
+  col+=vec3(0.80,0.96,1.0)*sl*mask*(0.55+0.70*uBloom)*(0.55+0.45*sr.z);
+
+  // 球内微缩冬日世界：雪原地平线、极光帷幕、三处暖窗
+  float hy=-0.085;
+  float below=smoothstep(hy+0.02,hy-0.16,uv.y)*mask;
+  float snowfield=exp(-pow((uv.y-hy)/0.055,2.0))*mask;
+  float curtain=fbm(vec3(uv.x*3.6,uv.y*2.2,uTime*0.07));
+  float aurora=pow(max(0.0,curtain-0.47),2.0)*smoothstep(hy-0.02,0.34,uv.y)*mask;
+  col+=vec3(0.10,0.52,0.48)*aurora*(1.3+2.0*uBloom);
+  col+=vec3(0.35,0.68,0.76)*snowfield*0.24;
+  col+=vec3(0.10,0.28,0.34)*below*0.10;
+  for(int k=0;k<3;k++){
+    float fk=float(k);
+    vec2 wp=vec2(-0.10+fk*0.095,hy-0.055+0.012*sin(fk*2.0));
+    float dd=dot(uv-wp,uv-wp);
+    col+=vec3(1.0,0.62,0.30)*(exp(-dd/0.00008)*0.95+exp(-dd/0.0016)*0.09)*mask;
+  }
+
+  // 陀螺仪式光环：三层倾斜椭圆，加色混合，置于球前景
+  for(int k=0;k<3;k++){
+    float fk=float(k);
+    float a=uTime*(0.26+fk*0.17)*(k==1?-1.0:1.0)+fk*1.05;
+    vec2 e=mat2(cos(a),-sin(a),sin(a),cos(a))*uv;
+    float squash=0.20+0.09*abs(sin(a*0.7))+fk*0.05;
+    float rr=length(e*vec2(1.0,1.0/squash));
+    float rad=0.46+uBloom*0.42+fk*0.075-uReveal*0.12;
+    float ring=exp(-pow((rr-rad)/0.0045,2.0));
+    float glow=exp(-pow((rr-rad)/0.025,2.0));
+    col+=mix(vec3(0.30,0.90,0.80),vec3(1.0,0.72,0.42),fk*0.5)*(ring*(0.42+0.48*uBloom)+glow*0.045);
+  }
+
+  // 溢出阶段：球外也出现漂浮雪点，暗示世界长满房间
+  float outer=exp(-pow(length(uv*vec2(1.0,1.15))-0.82,2.0)*7.0)*uBloom;
+  vec2 g2=uv*42.0;
+  vec2 ci=floor(g2), cf=fract(g2)-0.5;
+  vec3 r2=h33(vec3(ci,3.0));
+  float dotp=smoothstep(0.085,0.0,length(cf-(r2.xy-0.5)*0.6));
+  float on=step(0.955,h11(dot(ci,vec2(1.0,57.0))));
+  col+=vec3(0.62,0.92,1.0)*dotp*on*outer*0.85;
+
+  // 到达 / 尺度反转的层级淡入淡出
+  col*=(0.38+0.62*uArrive)*(1.0-0.78*uReveal);
+
+  // 高光扩散近似 + ACES-ish tonemap + 颗粒
+  col+=col*col*0.16;
+  col=1.0-exp(-col*1.75);
+  col=pow(col,vec3(0.88));
+  float vig=1.0-0.30*dot(uv,uv);
+  col*=vig;
+  col+=(h11(dot(gl_FragCoord.xy,vec2(1.0,57.0))+uTime)-0.5)*0.012;
+  gl_FragColor=vec4(col,1.0);
+}
+</script>
+
+<script>
+(function(){
+  const DUR=15000;
+  const canvas=document.getElementById('gl');
+  const gl=canvas.getContext('webgl',{preserveDrawingBuffer:true,antialias:false,alpha:false});
+  const err=document.getElementById('err');
+  function fail(msg){ err.style.display='block'; err.textContent=msg; }
+  if(!gl){ fail('WebGL 不可用：请用支持 WebGL 的浏览器打开。'); return; }
+
+  function compile(type,src){
+    const s=gl.createShader(type);
+    gl.shaderSource(s,src); gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  let prog;
+  try{
+    prog=gl.createProgram();
+    gl.attachShader(prog,compile(gl.VERTEX_SHADER,document.getElementById('vs').textContent));
+    gl.attachShader(prog,compile(gl.FRAGMENT_SHADER,document.getElementById('fs').textContent));
+    gl.linkProgram(prog);
+    if(!gl.getProgramParameter(prog,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  }catch(e){ fail('Shader 编译失败：\n'+e.message); return; }
+  gl.useProgram(prog);
+
+  const buf=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const aPos=gl.getAttribLocation(prog,'aPos');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos,2,gl.FLOAT,false,0,0);
+  const U={};
+  ['uRes','uTime','uBloom','uReveal','uShake','uArrive'].forEach(n=>U[n]=gl.getUniformLocation(prog,n));
+
+  function resize(){
+    const dpr=Math.min(window.devicePixelRatio||1,1.5);
+    const w=Math.round(innerWidth*dpr), h=Math.round(innerHeight*dpr);
+    if(canvas.width!==w||canvas.height!==h){ canvas.width=w; canvas.height=h; gl.viewport(0,0,w,h); }
+  }
+  addEventListener('resize',resize); resize();
+
+  const phases=[
+    {a:0.00,t:'落下',s:'Arrival'},
+    {a:0.16,t:'摇醒',s:'Awaken'},
+    {a:0.30,t:'溢出',s:'Overflow'},
+    {a:0.74,t:'尺度反转',s:'Inside Out'}
+  ];
+  const ease=t=>{const u=-2*t+2;return t<0.5?4*t*t*t:1-u*u*u/2;};
+  const seg=(t,a,b)=>Math.min(1,Math.max(0,(t-a)/(b-a)));
+  // ?t=0.55&freeze=1 固定某一帧，用于分阶段截图与发布物料导出
+  const params=new URLSearchParams(location.search);
+  const fixedT=params.has('t')?Math.min(0.999,Math.max(0,parseFloat(params.get('t'))||0)):null;
+  const freeze=params.has('freeze');
+  let start=performance.now()-(fixedT!==null?fixedT*DUR:0);
+  const num=document.getElementById('num'), ptitle=document.getElementById('ptitle'),
+        psub=document.getElementById('psub'), fill=document.getElementById('fill'),
+        clock=document.getElementById('clock');
+
+  function frame(now){
+    resize();
+    // window.__forceT 供离线逐帧录制（CDP）覆盖时间轴
+    const forced=(typeof window.__forceT==='number')?window.__forceT:null;
+    let t=forced!==null?forced:((freeze&&fixedT!==null)?fixedT:((now-start)%DUR)/DUR);
+    const time=(forced!==null)?forced*15:((freeze&&fixedT!==null)?fixedT*15:(now-start)/1000);
+    const bloom=ease(seg(t,0.30,0.74));
+    const reveal=ease(seg(t,0.74,0.94));
+    const shake=seg(t,0.16,0.30);
+    const arrive=ease(seg(t,0,0.11));
+    gl.uniform2f(U.uRes,canvas.width,canvas.height);
+    gl.uniform1f(U.uTime,time);
+    gl.uniform1f(U.uBloom,bloom);
+    gl.uniform1f(U.uReveal,reveal);
+    gl.uniform1f(U.uShake,shake);
+    gl.uniform1f(U.uArrive,arrive);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+
+    let p=phases[0], idx=1;
+    for(let i=0;i<phases.length;i++) if(t>=phases[i].a){ p=phases[i]; idx=i+1; }
+    num.textContent=String(idx).padStart(2,'0');
+    ptitle.textContent=p.t; psub.textContent=p.s;
+    fill.style.width=(t*100).toFixed(2)+'%';
+    const sec=Math.floor(t*15);
+    clock.textContent='00:'+String(sec).padStart(2,'0')+' / 00:15';
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  document.getElementById('replay').onclick=()=>{ start=performance.now(); };
+  addEventListener('keydown',e=>{ if(e.code==='Space'){ e.preventDefault(); start=performance.now(); } });
+  canvas.addEventListener('click',()=>{ start=performance.now(); });
+
+  document.getElementById('save').onclick=()=>{
+    const out=document.createElement('canvas');
+    out.width=canvas.width; out.height=canvas.height;
+    const c=out.getContext('2d');
+    c.drawImage(canvas,0,0);
+    const s=out.height/1080;
+    c.fillStyle='#DCEFF2'; c.font='300 '+Math.round(15*s)+'px ui-sans-serif,sans-serif';
+    c.fillText('OUTSIDE THE GLOBE / SPATIAL STUDY 01',40*s,52*s);
+    c.fillStyle='#FFB866'; c.fillText(document.getElementById('name').value.toUpperCase()+' · 2026',40*s,out.height-44*s);
+    const a=document.createElement('a');
+    a.download='outside-the-globe-frame.png'; a.href=out.toDataURL('image/png'); a.click();
+  };
+})();
+</script>
+</body>
+</html>
