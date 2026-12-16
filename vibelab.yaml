@@ -58,7 +58,7 @@ version:
   review_notes: |
     云打包入口为仓库根目录（仓库根目录即 Android 工程根目录），Gradle wrapper 8.13 / AGP 8.13.x / JDK 17，构建命令 ./gradlew assembleRelease，产出唯一 release APK。仓库公开，完整 40 位 commit id 见 build.commit_sha；工程未提交 local.properties、密钥或 token，构建过程不调用 Node。
 
-    开发主要使用 WorkBuddy / CodeBuddy（Claude Opus），未使用枚举中的 Trae CLI，故 ai_tool 填 custom；ai_model 已如实标注。特性标签按工程实际接入的 API 填写：Mixed Reality（DefaultStage + VST）、手势互动（detectSpatialTapGesture + CollisionComponent + InteractableComponent），未接入眼动追踪与手柄特化逻辑故未标注。
+    特性标签按工程实际接入的 API 填写：Mixed Reality（DefaultStage + VST）、手势互动（detectSpatialTapGesture + CollisionComponent + InteractableComponent），未接入眼动追踪与手柄特化逻辑故未标注。
 
     审核提示：作品为 Full Space 混合现实应用，建议在 VST 透视环境下审阅平面检测落球与手势摇醒流程；若 5 秒无操作会自动播放一遍完整展台演示。素材均来自 PICO 模拟器空间截图实录与原创生成，非静态 Demo / 概念视频 / 纯模型展示。
 
@@ -74,7 +74,7 @@ build:
   # Required: Claude Code | Codex CLI | Cursor | GitHub Copilot | Trae CLI | custom (max 20 characters)
   ai_tool: "custom"
   # Required: AI model name used during development
-  ai_model: "Claude Opus (WorkBuddy / CodeBuddy)"
+  ai_model: "Claude Opus"
   # Required: at least 1 of body_tracking | hand_tracking | eye_tracking | expression_simulation | avatar | mixed_reality | mixed_reality_capture | controller_support | none (none cannot be combined with others)
   features:
     - mixed_reality

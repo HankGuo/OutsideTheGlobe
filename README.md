@@ -130,18 +130,36 @@ python3 tools/make_spatial_assets.py /tmp/otg-frames
 
 ## Vibe Lab 提交检查清单
 
-- [ ] GitHub 公开仓库，根目录即工程根目录，一个仓库一个应用
-- [ ] 完整 40 位 commit id；每次更新重新提交并重新审核
+- [x] GitHub 公开仓库 https://github.com/HankGuo/OutsideTheGlobe，根目录即工程根目录，一个仓库一个应用
+- [x] 完整 40 位 commit id `fba45cf9d389b0f6a495c307a8048b5965afceb6`（远端 `main` 的 HEAD，与 `vibelab.yaml` 的 `build.commit_sha` 一致）
 - [ ] 云打包环境 `local.properties` 等价性复核
 - [ ] 提交审核截止 2026-12-24；社媒传播期 2026-12-20 至 2027-01-05
 - [x] `./gradlew assembleRelease` 本地通过，产物唯一 release APK
 - [x] Gradle wrapper 8.13 / AGP 8.13.2 / Kotlin 2.1.20 / compileSdk 35 / JDK 17
 - [x] 包名 `com.hankguo.outsidetheglobe` 已定稿
 - [x] 构建不调用 Node；网页产物为预构建
-- [x] `.gitignore` 排除 `local.properties`、`.pico-env.json`（含 operationToken）、`.codebuddy/`、`*.miora`、`*.apk`、密钥
+- [x] `.gitignore` 排除 `local.properties`、`.pico-env.json`（含 operationToken）、本地 agent 配置、`*.miora`、`*.apk`、密钥
 - [x] 全套素材合规且来自真机画面；两视频带原创音轨
 - [x] 版本说明含「参加「圣诞空间奇境」征集赛」
 - [x] 具备趣味交互（手势命中 + 场景绑定按钮 + 五阶段状态机 + 展台兜底）
+
+### 发布链路记录（2026-12-16）
+
+```bash
+# 发布 CLI 全流程必须去掉沙箱注入的 HTTPS_PROXY，否则 ImageX DoUpload 会失败
+env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
+  $HOME/.pico/bin/pico-release-cli-cn --json add      # 校验 + 上传 6 件素材 + 创建云端草稿
+env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
+  $HOME/.pico/bin/pico-release-cli-cn --json commit  # 更新云端草稿，输出预览 URL
+env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
+  $HOME/.pico/bin/pico-release-cli-cn --json push    # 提交云打包校验与审核
+```
+
+- `vibelab.yaml`：`app.id=7719607629798162459`、`version_id=7719607629798178843`、`build.commit_sha=fba45cf9d389b0f6a495c307a8048b5965afceb6`。
+- `add` 写入 `app.id` 并自动把 `.vibelab/` 追加进 `.gitignore`；`state.json` / `cache.json` 只留本地。
+- 预览 / 协议页：`https://developer-cn.picoxr.com/vibelab/myapp/7719607629798162459/versions/7719607629798178843/edit?from=cli&update_type=0`，网页「提交须知」的《创作者平台用户协议》已勾选。
+- `push` 返回 `build_task_id=23941`、`status=5`、`latest_activity=SUBMIT_BUILD`。约 7 分钟后云打包校验通过：`latest_activity=SUBMIT_REVIEW`、`editing_version.status=2`、`submitted_at` 刷新，**进入内容审核**，无 `rejection_issues`。首个 `state --watch --timeout 10m` 以 `WAIT_TIMEOUT` 结束（审核未出终态，不是失败）；继续用 60s 间隔 / 30m 窗口轮询。
+- 本地有个未 push 的配置提交（`790ab63`，仅 `.gitignore` + `vibelab.yaml`），**故意不 push**：云打包锁定 `fba45cf`，保持远端 HEAD 与 `commit_sha` 一致。
 
 ## 已知约束
 

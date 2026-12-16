@@ -7,7 +7,7 @@
 
 ## 1. 调研结论（三条，直接决定技术选型）
 
-1. **没有「Bladex3D MCP」这个产品。** 最接近的是 BladeX Digital Twin System（Three.js、91 个预设 3D 模型、零代码 3D 编辑器、数据绑定、WebSocket/MQTT、双向 2D/3D 联动）、BladeX 大模型平台（MCP 调用 / 知识库 / 智能体编排）和 `bladex.cn/skills`（`/blade-storm` 等 Claude Code Skills）。它们是 Web 数字孪生 + Agent 编排生态，**不产 PICO Spatial SDK 的 `.bundle` / `.spz` 资产**，硬接只会多一层不落地的中间件。本工程不引入 BladeX 运行时，只借用它的两条设计语言：**多层材质层级 + 数据驱动的空间事件动画**（由 `OpacityControllerComponent` / 粒子参数随时间曲线驱动实现）。
+1. **没有「Bladex3D MCP」这个产品。** 最接近的是 BladeX Digital Twin System（Three.js、91 个预设 3D 模型、零代码 3D 编辑器、数据绑定、WebSocket/MQTT、双向 2D/3D 联动）、BladeX 大模型平台（MCP 调用 / 知识库 / 智能体编排）和 `bladex.cn/skills`（`/blade-storm` 等 AI 编程 Agent Skills）。它们是 Web 数字孪生 + Agent 编排生态，**不产 PICO Spatial SDK 的 `.bundle` / `.spz` 资产**，硬接只会多一层不落地的中间件。本工程不引入 BladeX 运行时，只借用它的两条设计语言：**多层材质层级 + 数据驱动的空间事件动画**（由 `OpacityControllerComponent` / 粒子参数随时间曲线驱动实现）。
 2. **2026 年高级 MR 视觉收敛为三件事**：云晶 / 液态玻璃材质层级（Cloud Crystal / Liquid Glass）+ 带物理响应的空间光照与体积效果（体积光 / 粒子 / Portal）+ 高斯泼溅（3DGS）作为照片级资产。
 3. **PICO 官方通道比外部 MCP 更近**：`pico-cli editor`（Spatial Editor + MCP gateway）、`pico-cli workflow spatial-3d-generation`、`pico-sgs-cli-cn text_to_3d / image_generate / image_to_3d`、`spatial-editor-workflow`、`spatial-design-to-app`、`spatial-sdk-scene-builder`，以及 SDK 原生 `GaussianSplattingComponent`。**这些才是这台机器上真正能把「low」改掉的东西。**
 

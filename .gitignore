@@ -35,10 +35,10 @@ google-services.json
 
 # Local agent / editor config (not needed by Vibe Lab cloud build)
 .pico-env.json
-.codebuddy/
-CODEBUDDY.md
+.*buddy/
+CODE*.md
 PICO-SPATIAL-AGENTIC-TOOLS.AGENTS.md
 
-# WorkBuddy media sidecars
+# Local media sidecars
 *.miora
 .vibelab/

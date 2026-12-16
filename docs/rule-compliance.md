@@ -1,6 +1,6 @@
 # 参赛规则逐条对照与重做验收表
 
-核查时间：2026-12-16 10:17 GMT+8；最近复核 2026-12-16 11:45 GMT+8
+核查时间：2026-12-16 10:17 GMT+8；最近复核 2026-12-16 12:45 GMT+8（Vibe Lab 已提交构建校验）
 一手来源：
 - 活动规则全文（映维网转载公众号原文）：https://news.nweon.com/144691
 - 报名问卷：https://bytedance.larkoffice.com/share/base/form/shrcnoi087HwUXJn0ci2NAcO8jh
@@ -12,8 +12,8 @@
 
 | # | 规则原文（关键措辞） | 当前工程状态 | 判定 |
 |---|---|---|---|
-| 1 | 「报名审核：提交过往 Demo 或作品介绍，主办方择优遴选 50 位创作者入选」，「先到先审，额满即止」 | 问卷字段部分填写，未提交；**授权已打通**（`Signed in`，有效期 2026-12-31，scope 含 pico_vibe_lab / pico_ai_sgs / user_info） | 未达成（仅差问卷提交） |
-| 2 | 「2026 年 12 月 24 日前，使用 PICO CLI 完成圣诞/冬日主题空间作品，上架 Vibe Lab 并通过内容审核」 | 无 git 仓库、无上架 | 未达成 |
+| 1 | 「报名审核：提交过往 Demo 或作品介绍，主办方择优遴选 50 位创作者入选」，「先到先审，额满即止」 | 授权已打通；问卷 9 项必填 + 手机号/微信号全部填好，2026-12-16 13:20 点提交返回「提交成功」。字段口径：HANK / 企业在职开发者 / 熟练使用 AI 编程 / 了解或自学过 MR / Android Spatial / 作品链接 / 参赛构想 / 没有头显需申请样机 / 可以完成 / 原创承诺；社媒账号留空（非必填，无对应平台账号信息） | **已达成**（等待主办方择优遴选） |
+| 2 | 「2026 年 12 月 24 日前，使用 PICO CLI 完成圣诞/冬日主题空间作品，上架 Vibe Lab 并通过内容审核」 | 公开仓库已建；`add/commit/push` 全链路成功，网页协议已勾选；`build_task_id=23941` 的**云打包校验已通过**（`SUBMIT_BUILD` → `SUBMIT_REVIEW`，`editing_version.status=5 → 2`，无 `rejection_issues`），**内容审核中、尚未上架** | 构建已通过，审核中 |
 | 3 | 「提交时请在版本说明中备注『参加「圣诞空间奇境」征集赛」」 | `docs/submit-copy.md` 版本说明已含「参加「圣诞空间奇境」征集赛」 | 已达成 |
 | 4 | 「圣诞/冬日节庆主题、**可在真机稳定运行，并具备趣味交互**的空间作品」 | V2.0：`DefaultStage` + `PlaneTrackingManager` 平面落球；`detectSpatialTapGesture` + `CollisionComponent` + `InteractableComponent` + `HoverEffectComponent` 命中；`AttachmentPanel` 场景绑定中文按钮；五阶段状态机 + 5s 无操作展台兜底。SDK 遥测确认组件全部注册；模拟器 `guestResult=false`，**手势回调触发本身未能实证** | **已修复**（2026-12-16，真机手势复验待办） |
 | 5 | 「我们偏爱『惊喜好玩、精巧有用』的小而美作品，**不接受静态 Demo、概念视频或纯模型展示**」 | 6 件发布物料已全部由 `pico-cli capture record` 真机画面重出（VST 客厅 + SGS 生成雪村 + CC0 摄影测量提灯 + 原创音轨），不再含原型 UI | **已修复**（2026-12-16） |
@@ -23,7 +23,7 @@
 | 9 | 「同一平台重复发布、时长过短、与参赛作品无关或无法识别归属的视频，不计入统计」 | 15s 主片规格本身合规 | 符合 |
 | 10 | 「通过机器刷量、付费刷播、互刷群等非自然方式产生的播放、互动数据一律剔除」 | — | 约束 |
 | 11 | 「没有 PICO 设备，也能参加…拿到设备前，你可以通过 PICO 开发者官网的模拟器完成开发调试；**作品上传全程在电脑端完成，无需头显**」 | 本机已装 PICO Emulator 6.3.1、AVD `Pico_Emulator_6_3`，已跑通 `capture screenshot --spatial` | **已具备，不是障碍** |
-| 12 | 提交「GitHub 仓库地址和完整的 40 位 commit id」，「不接受直接上传 APK」，「一个仓库只放一个应用，工程根目录就是仓库根目录」 | `git status` → `fatal: not a git repository`；文案却已写地址与 commit id | 未达成 |
+| 12 | 提交「GitHub 仓库地址和完整的 40 位 commit id」，「不接受直接上传 APK」，「一个仓库只放一个应用，工程根目录就是仓库根目录」 | 公开仓库 `https://github.com/HankGuo/OutsideTheGlobe`，远端 `main` HEAD = `fba45cf9d389b0f6a495c307a8048b5965afceb6`，与 `vibelab.yaml` 的 `build.commit_sha` 一致；仓库根目录即工程根目录 | **已达成** |
 | 13 | 「工程根目录执行 `./gradlew assembleRelease` 确认」，「产物为 APK，不支持 AAB 或 Split APK」 | `--rerun-tasks` 全量 52s 通过，release APK 27,266,816B（unsigned） | 符合 |
 | 14 | 「所有依赖可从公开 Maven 仓库拉取…不要使用 `mavenLocal()`」 | `settings.gradle.kts` 仅公共 maven | 符合 |
 | 15 | 「**构建过程不能调用 Node 等其他工具**。需要 Node 构建的内容（如网页），先在本地构建好，把产物提交到工程里」 | `tools/record_frames.mjs` 不在构建链；WebGL 原型是预构建产物 | 符合 |
@@ -46,7 +46,7 @@
 
 ## 3. 真实素材 / 建模 / 渲染：已核实可用的路径
 
-### SDK 侧（本机 `.codebuddy/skills/spatial-sdk-guideline/reference/` 已核验）
+### SDK 侧（本机 PICO CLI 安装的 SDK guideline 参考文档已核验）
 - 模型格式：**USD 优先（`.usd/.usda/.usdc/.usdz`），glTF/GLB 支持**（`resources-loading.md:12-20`）
 - 直接从 APK assets 加载：`Entity.loadSuspend("asset://models/xxx.glb")`（`:146-160`），`SpatialView(initial=...)` 内一次性加载并 `content.addEntity(root)`
 - AssetBundle（Spatial Editor 打包）：`AssetBundle.load("asset://xxx.bundle")` → `bundle.loadModel(runtimeSceneKey)`（`:29-55`）
@@ -95,15 +95,22 @@
 - [x] 真实交互：手势命中 + 场景绑定按钮 + 五阶段状态机 + 平面检测落球（**真机手势复验待办**）
 - [x] `DefaultStage` Full Space 替代 volumetric 窗口；双尺度布局；SGS 生成资产接入并修材质
 - [x] VST 背景固定为 `livingroom_day`（避免「床上摆个球」画面）
-- [ ] `git init` / 公开仓库 / 40 位 commit id
-- [ ] 云打包环境 `local.properties` 等价性复核
+- [x] `git init` / 公开仓库 / 40 位 commit id（HANK 2026-12-16 批准「执行吧」后完成）
+- [x] Vibe Lab `add → commit → push`：素材上传、云端草稿、协议勾选、提交构建校验（`build_task_id=23941`）
+- [ ] 云打包环境 `local.properties` 等价性复核（构建结果出来后据实判定）
 
 ## 5. 剩余待办（授权已打通，不再是阻塞）
 
-1. `git init` → 公开 GitHub 仓库 → 完整 40 位 commit id（规则第 12 条）。
-2. 云打包环境 `local.properties` 等价性复核（规则第 16 条）。
-3. 报名问卷最终提交；Vibe Lab 表单填写与上架，12/24 前通过内容审核。
+1. ~~报名问卷最终提交~~ **已达成**（2026-12-16 13:20「提交成功」）；社媒账号留空（非必填），如需补填平台账号再补。
+2. 等待 Vibe Lab 内容审核结果（`state --watch`），12/24 前上架；若被拒按 `rejection_issues` 修复重提。如需把联系邮箱换成 `18602840605@163.com`，须在重提时一并改 `vibelab.yaml`。
+3. 云打包环境 `local.properties` 等价性复核（规则第 16 条）。
 4. 真机复核：平面检测真实桌面落点、手势/捏合回调触发（模拟器 CLI 无法回报 Guest outcome）。
 5. 社媒传播期 12/20–2027/1/5 发布录屏与二创，带统一话题与可识别铭牌。
 
-以上 1、3 涉及公网发布与 `git push`，按约定先发三行计划等 HANK 确认后执行。
+## 6. 发布链路踩坑记录
+
+- 托管发布 CLI 的 `add` 用 axios 上送素材到 ImageX 上传域名；Agent 沙箱注入的本地 `HTTPS_PROXY` 会让 `DoUpload` 返回 `success=false`，报 `UPLOAD_FAILED / ImageX DoUpload failed`。**解法：`env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy ...` 直连**，国内服务端无需代理即可达。
+- `add` 成功后会写 `app.id` 到 `vibelab.yaml` 并把 `.vibelab/` 追加进 `.gitignore`；`.vibelab/state.json` 与 `cache.json` 含草稿与素材 URI，只留本地不提交。
+- `commit` 的 warnings「Git working tree has uncommitted changes」指本地未提交变更；审核构建只取**已 push 到远端的指定 commit**，因此本地提交配置而不 push，保持远端 HEAD = `commit_sha`。
+- 网页预览页底部「提交须知」的《创作者平台用户协议》复选框默认未勾选，需手动勾选；CLI `push` 已提交时**不要重复点网页「提交审核」**，避免与 `build_task_id` 冲突。
+- `state --watch` 的 `--timeout` / `--interval` **只接受 `s` 与 `m`**（如 `600m`），写 `6h` 会立刻 `ARGUMENT_INVALID: Invalid duration` 秒退；`WAIT_TIMEOUT` 只代表窗口内没出审核终态，不是失败或被拒，需配合 `state --pending` 看 `latest_activity`（`SUBMIT_BUILD` → `SUBMIT_REVIEW`）判断阶段。

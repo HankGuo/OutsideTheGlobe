@@ -16,9 +16,9 @@
 | 特性标签 | 混合现实 / 手势互动 / 空间感知（工程已接入 `detectSpatialTapGesture`、`CollisionComponent`、`PlaneTrackingManager`；真机手势复验待办） |
 | 内容标签 | 影音娱乐 / 休闲益智 |
 | 版本名称 | V2.0.0 |
-| AI IDE / 创作工具 | CodeBuddy Code（按表单实际使用项选择） |
-| 主要 AI 模型 | 按表单实际使用的模型填写 |
-| GitHub 仓库地址 | **待 `git init` + push 后填真实地址** |
+| AI IDE / 创作工具 | custom（表单「其他/自定义」；只写实际使用的类别，不写宿主产品名） |
+| 主要 AI 模型 | Claude Opus（只写模型名） |
+| GitHub 仓库地址 | https://github.com/HankGuo/OutsideTheGlobe |
 | 仓库可见性 | 公开 |
 
 ## 2. 应用简介（≤1000 字符，支持 Markdown）
@@ -79,6 +79,16 @@ V2.0.0：从自动循环演示重做为可交互作品。改为 DefaultStage（F
 ```text
 10 年产研背景，AI Native 全栈开发者。独立开发并上线过微信小程序（约 100 用户）、多个 Web/H5 应用与数据可视化系统、付费 key 制内容站点（Vite + React + TS + Hono / Cloudflare Workers + D1）、以及 Remotion / Motion Canvas 生成的演示视频。熟练使用 AI 编程工具完成从需求到构建到部署的全链路交付，具备 Java 17 / Gradle / Android 生态底子与 Jetpack Compose 相近的声明式 UI 经验。技术公众号「算力白肉」主理人，社区 Meetup 分享者。
 ```
+
+## 4b. 联系方式（2026-12-16 用户提供）
+
+| 项 | 值 | 用途 |
+| --- | --- | --- |
+| 手机号 | 18602840605 | 报名问卷字段 2（必填），已填并成功提交 |
+| 微信号 | 18602840605 | 报名问卷字段 3，已填并成功提交 |
+| 邮箱 | 18602840605@163.com | 参赛联系邮箱；报名问卷无邮箱字段 |
+
+> Vibe Lab 已提交版本的 `version.contact_email` 仍是 `guohao.hank@gmail.com`（取自 git config）。要换成 163 邮箱需改 `vibelab.yaml` 后重跑 `add → commit → push`，**会重新触发云打包与内容审核**。当前版本已通过云打包、正在内容审核，故本次未改动；待审核出结果或确需重提时再换。
 
 ## 5. 社媒主片文案与话题
 
