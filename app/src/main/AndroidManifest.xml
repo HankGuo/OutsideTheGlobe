@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- 空间平面感知所需权限（PlaneTrackingManager） -->
+    <uses-permission android:name="com.picovr.permission.SPATIAL_DATA" />
+
     <application
         android:name=".platform.SpatialApplication"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -22,23 +25,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- DefaultStage (Full Space) Configuration — 官方 stage 模板元数据 -->
-
-            <!-- The unique name/id of the Stage -->
+            <!-- DefaultStage (Full Space / Mixed) 元数据 -->
             <meta-data
                 android:name="pico.spatial.stage.id"
                 android:value="OutsideTheGlobeStage" />
-
-            <!-- Stage style at launch
-                 "0": Automatic (currently Mixed)
-                 "1": Mixed — 虚拟内容与真实环境同时满强度显示（MR 落球到真实桌面所需）
-                 "2": Progressive — 可调虚拟/真实比例
-                 "3": Full — 仅虚拟内容
-             -->
             <meta-data
                 android:name="pico.spatial.stage.style"
                 android:value="1" />
-
             <meta-data
                 android:name="pico.spatial.stage.immersion"
                 android:value="100" />
@@ -48,11 +41,14 @@
             <meta-data
                 android:name="pico.spatial.stage.immersion_max"
                 android:value="100" />
-
         </activity>
 
-        <meta-data android:name="icon.3d.list" android:resource="@array/icon_3d_list" />
-        <meta-data android:name="icon.sdf.list" android:resource="@array/icon_sdf_list" />
+        <meta-data
+            android:name="icon.3d.list"
+            android:resource="@array/icon_3d_list" />
+        <meta-data
+            android:name="icon.sdf.list"
+            android:resource="@array/icon_sdf_list" />
     </application>
 
 </manifest>

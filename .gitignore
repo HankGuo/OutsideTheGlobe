@@ -42,3 +42,12 @@ PICO-SPATIAL-AGENTIC-TOOLS.AGENTS.md
 # Local media sidecars
 *.miora
 .vibelab/
+
+# Raw intermediate SGS downloads & internal review scratch (optimized assets live in app/src/main/assets/)
+art/sgs_raw/
+art/cc0/
+art/MR*.png
+art/反转*.png
+art/雪球*.png
+docs/FULL-CONTEXT.md
+docs/onboarding-zero-base.md
