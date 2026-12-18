@@ -9,7 +9,7 @@
 | --- | --- |
 | App ID | `7719607629798162459` |
 | 作品名称 | `一颗装不下客厅的雪球` |
-| 一句话简介 | `摇醒落在桌上的雪球，里面的冬日小镇长满你的客厅` |
+| 一句话简介 | `摇醒桌上的圣诞雪球，下一秒，你的客厅被装进了雪球里` |
 | 版本名称 | `3.0.0`（与 `app/build.gradle.kts` `versionName="3.0.0"`, `versionCode=2` 一致） |
 | 内容分类 / 标签 | `application` / `vibelab_server_vibe_app_tag_media_entertainment`（影音娱乐） |
 | 特性标签 | `mixed_reality`、`hand_tracking` |
@@ -23,7 +23,7 @@
 
 - `version.notes` 首行保留：`参加「圣诞空间奇境」征集赛。`
 - 审核说明明确列出默认图标修复路径：通过官方 `pico-cli project icon create` 重建全套 3D/SDF 图标层并经 `aapt2 dump resources` 验证。
-- 创作工具如实披露：早期 WorkBuddy + HY4-Flash 起步，V3.0 由 Antigravity + Gemini 4 Neon + Nano Banana 重构；以轻松老粉口吻说明未使用 TRAE（MarsCode → 红标 TRAE → 绿标 TRAE 首批老会员找点新鲜 Vibe）。
+- 公开展示文案（商店页与 GitHub README）统一聚焦作品创意与互动体验，不展开开发工具细节，感谢主办方提供平台。
 
 ## 3. 社媒传播主片文案（12/20 — 2027/1/5，抖音 / 小红书 / B 站 / 视频号）
 
