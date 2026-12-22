@@ -1,42 +1,33 @@
-# 一颗装不下客厅的雪球 / Outside the Globe
+# 一颗装不下客厅的雪球 · Outside the Globe
 
-**PICO × TRAE「圣诞空间奇境」Vibe Coding 空间作品征集赛**参赛作品（个人参赛 · V3.0.0）。
+**摇一摇桌上的雪球，抬头看看，谁在玻璃球里？**
 
-> **一句话**：摇醒桌上的圣诞雪球，下一秒，你的客厅被装进了雪球里。
+这是我为 PICO × TRAE「圣诞空间奇境」征集赛做的混合现实小品。灵感来自《题西林壁》里的“只缘身在此山中”。开场时你隔着玻璃看一座小村庄。等到屋顶上方出现冰霜和金环，玻璃已经在你身后了。
 
----
+## V4.0.0 的四幕体验
 
-## 创意与灵感
+1. **落球**　雪球落在桌上。透过玻璃能看到木屋、暖窗和细雪。
+2. **摇醒**　点一下雪球，听见铃铛，雪涡在玻璃里转起来。
+3. **溢出**　雪球移向左前方，雪村从雪地中心向两侧铺开。点树切换暖金、极光、炉火三种光色，点提灯触发暖光与飘雪。
+4. **反转**　抬头看霜花沿穹顶展开。两道细金环围住客厅。点「换铭牌」从四句冬日寄语里选一句。
 
-你有没有想过：如果把一颗圣诞雪球摇得太用力，它会不会装不下自己的冬天？
+默认自动演示。轻触雪球或面板主按钮可手动推进，点「演示」切换自动模式。应用使用空间数据权限寻找桌面，未找到合适的平面时采用默认位置。
 
-本作借了一点“只缘身在此山中”的视角反转——戴上头显，你本来以为自己是坐在外面摆弄微缩雪球的人；可当雪花从桌面上漫开、圣诞树在客厅里长出来，抬头一看，你会发现自己和整个房间，其实早就被装进了另一颗更大的雪球里。
+## 为什么重做展开动作
 
-为 **PICO × TRAE「圣诞空间奇境」征集赛**创作，感谢主办方提供平台与支持。
-
----
-
-## V3.0.0 四幕混合现实体验
-
-1. **01 落球 / 02 待摇醒**：以 Full Space `DefaultStage`（Mixed，VST 真实客厅可见）启动，接入 `SPATIAL_DATA` 权限与 `PlaneTrackingManager` 平面检测，将雕花胡桃木黄铜底座与透明光学玻璃雪球稳稳落在桌面，球内微缩阿尔卑斯木屋亮起暖灯、雪花轻落。
-2. **02 摇醒**：点击 3D 雪球或右侧暗夜暖金毛玻璃控制卡，触发晃动脉冲、原创雪橇铃铛空间音效（`ObjectAudioComponent`）与球内雪涡翻涌。
-3. **03 溢出**：真实尺度的暖灯阿尔卑斯雪村、双棵北欧圣诞树与礼盒堆、Poly Haven CC0 复古黄铜烛光提灯及 CC0 雪地 PBR 圆台铺满真实客厅，360° 飘雪笼罩空间。溢出后支持**点击圣诞树切换三套灯效（暖金圣诞 / 极光冰晶 / 炉火童话）**、**点击提灯触发暖光脉冲**、随时点击**「再摇雪」**触发雪花爆发。
-4. **04 反转**：2.70m 巨型冰晶玻璃穹顶与四道香槟金经纬环缓缓笼罩整个真实客厅，将用户的房间装进雪球之中，支持点击**「换铭牌」**在 4 套节日纪念铭牌间即时切换，方便 15 秒短视频与二创打卡。
-
-默认开启「自动演示」便于评审与展台体验；用户任意一次 3D 手势或按钮交互后会无缝切换为自由探索模式，绝不锁死按钮。
-
----
+上一版的两层缓动把主要变化压在约 0.6 秒内。V4 让落球、摇动和换幕共用帧时钟，把雪村的缩放中心移到雪地中央。按 60 Hz 的理想时间步算，从 10% 展开到 90% 约用 1.58 秒。暖窗先亮，再让雪地展开，最后才出现霜纹。这个时长描述的是动画曲线。模拟器实测仍有偶发停顿，真机表现待复核。
 
 ## 技术栈与资产架构
 
 - **SDK 与引擎**：PICO Spatial SDK 6.3.4 / Kotlin SpatialUI + ECS（Gradle 8.13 / JDK 17）。
 - **核心能力**：`DefaultStage`（Mixed VST）、`com.picovr.permission.SPATIAL_DATA` 动态权限 + `PlaneTrackingManager`、`detectSpatialTapGesture` + `CollisionComponent` + `InteractableComponent` + `HoverEffectComponent`、`ImageBasedLightComponent`（CC0 圣诞客厅 HDRI）、物理单位三灯系统（Lux / Lumens）、三层 GPU 雪粒子、`AmbientAudioComponent` + `ObjectAudioComponent`。
-- **真实 3D 与音频资产**（全部按 `androidResources.noCompress` 存储，详细溯源见 `docs/asset-licenses.md`）：
-  - `app/src/main/assets/models/christmas_village.glb`（2.79 MB）：PICO SGS `Tripo-V3.1` 定制生成，去量化并烘焙暖黄窗光自发光贴图；
-  - `app/src/main/assets/models/christmas_tree.glb`（2.81 MB）：PICO SGS `Tripo-V3.1` 定制生成，去量化并烘焙圣诞灯串自发光贴图；
-  - `app/src/main/assets/models/globe_pedestal.glb`（1.59 MB）：PICO SGS `Tripo-V3.1` 定制生成，胡桃木与古铜铭牌 PBR 校准；
+- **真实 3D 与音频资产**（GLB、WAV、HDR 按 `androidResources.noCompress` 存储，详细溯源见 `docs/asset-licenses.md`）：
+  - `app/src/main/assets/models/christmas_village.glb`（14,950 三角面）：PICO SGS `Tripo-V3.1` 定制生成，去量化并烘焙暖黄窗光自发光贴图；
+  - `app/src/main/assets/models/christmas_tree.glb`（14,934 三角面）：PICO SGS `Tripo-V3.1` 定制生成，去量化并烘焙圣诞灯串自发光贴图；
+  - `app/src/main/assets/models/globe_pedestal.glb`（12,200 三角面）：PICO SGS `Tripo-V3.1` 定制生成，胡桃木与古铜铭牌 PBR 校准；
   - `app/src/main/assets/models/Lantern_01.glb`（1.42 MB）：Poly Haven CC0 摄影测量黄铜提灯 + 烛芯暖光核；
   - `app/src/main/assets/textures/snow_02_{diff,nor_gl,rough}_1k.jpg`：Poly Haven CC0 雪地 PBR 材质；
+  - `app/src/main/assets/textures/frost_dome_360.jpg` 和 `snowflake_crystal.png` 用于穹顶与冰晶粒子。
   - `app/src/main/assets/env/christmas_studio_1k.hdr`：Poly Haven CC0 圣诞客厅 IBL 环境光；
   - `app/src/main/assets/audio/{winter_loop,shake_chime,bloom_chord}.wav`：纯 DSP 合成原创 16s 冬日八音盒圆舞曲 + 摇雪铃铛 + 绽放和弦。
 - **官方 3D/SDF 应用图标**：定制圣诞雪球主图 → `tools/build_icon_layers.py` 对称解析分层 → 官方 `pico-cli project icon create` 本地生成全套 `icon_3d_layer_{0,1}.png`、`icon_3d_sdf_{0,1}.png`、`drawables_3d.xml` 与 `ic_spatial_launcher.png`，彻底替换模板默认紫方块图标。
@@ -54,8 +45,8 @@
 | `tools/optimize_tripo_glb.py` | SGS `Tripo-V3.1` GLB 去量化、Y=0 归零、纹理压缩与暖窗自发光烘焙 |
 | `tools/build_icon_layers.py` | 从定制主图提取对称无噪背景/前景层供 `pico-cli project icon create` 使用 |
 | `tools/make_audio.py` | 程序化生成 3 条原创圣诞空间音频 WAV |
-| `tools/package_v3_media.py` | 打包 2560×1440 主海报、3 张实机截图、15s 1080p 详情视频与 9:16 社媒主片 |
-| `assets/` | 商店上传物料（1 图标 + 1 主海报 + 3 张模拟器实拍截图 + 2 支实拍 15s 视频） |
+| `tools/package_v3_media.py` | 上个版本的商店物料打包脚本 |
+| `assets/` | 本地商店上传目录，不参与构建。V4 使用模拟器实录和四幕截图 |
 | `docs/asset-licenses.md` | 全量第三方与生成式资产许可与溯源记录 |
 | `docs/rule-compliance.md` | 参赛规则逐条核查与验收状态 |
 | `docs/submit-copy.md` | 表单与社媒发布文案汇总 |
@@ -64,9 +55,10 @@
 
 ## 构建与模拟器验证
 
+使用 JDK 17 和 Android SDK，在仓库根目录执行以下命令。
+
 ```bash
-./gradlew assembleDebug assembleRelease --console=plain --no-daemon
+./gradlew testDebugUnitTest assembleDebug assembleRelease
 ```
 
-- 云打包同款 `./gradlew assembleRelease` 产出唯一 unsigned release APK（约 41 MB），无 `mavenLocal()`，不调用 Node，仓库不含 `local.properties` 或密钥。
-- 在 PICO Emulator 6.3.1（`livingroom_night` VST）实测验证：4 个 GLB、CC0 雪地 PBR、圣诞 HDRI、3 条音频零报错加载；3D 手势点击雪球实证触发状态切换；四幕画面与 3D 反转穹顶均通过 `capture screenshot --spatial` 逐帧目视验收。
+构建生成 Debug 和未签名 Release APK。包名为 `com.hankguo.outsidetheglobe`，versionCode 为 3。测试覆盖多档刷新率、手动推进、落球连续性、中途反向过渡和恢复前台。模拟器验证了四幕、三条音轨与交互。Vibe Lab 发布素材独立于源码，克隆后构建无需商店截图或录屏。

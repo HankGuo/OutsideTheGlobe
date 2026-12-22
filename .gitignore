@@ -51,3 +51,6 @@ art/反转*.png
 art/雪球*.png
 docs/FULL-CONTEXT.md
 docs/onboarding-zero-base.md
+
+# Vibe Lab uploads live locally, separate from app/src/main/assets/.
+/assets/

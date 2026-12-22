@@ -7,60 +7,51 @@ app:
   id: "7719607629798162459"
   name: "一颗装不下客厅的雪球"
   # Required, max 80 characters
-  slogan: "摇醒落在桌上的雪球，里面的冬日小镇长满你的客厅"
+  slogan: "摇一摇桌上的雪球，抬头看看，谁在玻璃球里？"
   # Required, max 1000 characters
   description: |
-    《一颗装不下客厅的雪球》(Outside the Globe) 是一款为 PICO 混合现实空间设计的冬日叙事作品。
+    桌上有一颗雪球。透过玻璃，你能看到木屋窗前的灯，还有两棵落满雪的树。
 
-    世界观：雪球是「世界的容器」。每一枚雪球里都装着一个微缩的冬天；而每一个真实的房间，可能也是另一枚雪球里的微缩景。尺度可以翻转，铭牌上写着收件人的名字。
+    轻触雪球，铃铛响了。先是窗里透出暖光，接着雪地从小屋脚下向两边铺开。那盏原本小到看不清的黄铜提灯，现在就在你面前。
 
-    玩法：
-    1. 落球：应用以 Full Space / DefaultStage 启动，透过 VST 看到真实客厅；PlaneTrackingManager 检测水平桌面/地面，把一枚玻璃雪球落在真实桌面上。
-    2. 摇醒：点击、捏合或使用场景绑定的中文按钮「摇醒它」，球内灯亮、雪落、微缩冬日小屋开始松动。
-    3. 溢出：球内小屋与黄铜提灯以真实尺度长满你的房间，冷暖光与粒子在真实空间里扩散。
-    4. 反转：视角拉远，房间缩回球内，露出「你的客厅，也是一枚雪球」的铭牌，形成可复述的 15 秒钩子。
-    5. 五阶段状态机（落球 / 待摇醒 / 摇醒 / 溢出 / 反转）带 5 秒无操作自动展台兜底，可反复把玩。
+    再抬头。冰霜沿着一层弧形玻璃爬上天花板，两道细金环圈住了整个客厅。刚才看着雪球的人，也进了雪球。
 
-    技术实现：PICO Spatial SDK 6.3.4 / Kotlin SpatialUI + ECS；DefaultStage（Mixed, VST 真实环境可见）；PlaneTrackingManager 平面检测与锚点更新订阅；球体挂 CollisionComponent + InteractableComponent + HoverEffectComponent，配合 detectSpatialTapGesture 做 3D 手势命中；AttachmentPanel 提供空间绑定的中文文案与按钮；球内微缩世界与地面真实尺度世界双布局交叉切换；点光 / 聚光 / 方向光与 GPU 粒子雪；原创 15 秒环境音与铃铛音轨。
+    《一颗装不下客厅的雪球》是为 PICO × TRAE「圣诞空间奇境」征集赛创作的混合现实小品。打开后会自动演示，也可以点雪球或面板主按钮，按自己的节奏体验。轻触圣诞树，在暖金、极光和炉火之间切换。点提灯，让灯火和雪一起亮起来。最后可以换一句铭牌，留作今年的冬日纪念。
 
-    资产说明：微缩冬日雪村由 PICO SGS 官方生成链路 text_to_3d 产出；黄铜提灯取自 Poly Haven CC0 1.0；海报、截图、视频与音频均取自本作品在 PICO 模拟器 / 空间截图中的实录画面或原创生成。详见仓库 docs/asset-licenses.md。
-
-    为「PICO × TRAE 圣诞空间奇境」Vibe Coding 空间作品征集赛创作。
+    本页画面与声音录自 PICO 模拟器。
   # Required, select exactly 1 preset content tag key (avoid vibelab_server_all_apps_type_other when a specific tag applies):
   tags: [ vibelab_server_vibe_app_tag_media_entertainment ]
   # Required: game | application
   category: "application"
   # Required: JPG/PNG, 1024x1024, <= 4MB (or uri:<remote_uri>)
-  icon: "assets/icon-1024x1024.png"
+  icon: uri:tos-cn-i-1f2op84boi/e20398c2-ae7b-405a-ae6b-3e8862134feb.png
   # Required: JPG/PNG, 2560x1440, <= 5MB (or uri:<remote_uri>)
-  landscape: "assets/poster-2560x1440.png"
+  landscape: "assets/v4/vibe-landscape.png"
   # Required: 1-7 images, JPG/PNG, 2560x1440, <= 5MB each (or uri:<remote_uri>)
   detail_images:
-    - "assets/screenshot-1-2560x1440.png"
-    - "assets/screenshot-2-2560x1440.png"
-    - "assets/screenshot-3-2560x1440.png"
-  # Optional: 0-3 items; each item needs { file: "<.mp4, <= 500MB>", cover: "<JPG/PNG, 2560x1440, <= 5MB>" }
+    - "assets/v4/01-settled.png"
+    - "assets/v4/02-shake.png"
+    - "assets/v4/03-overflow.png"
+    - "assets/v4/04-reveal.png"
   videos:
-    - file: "assets/detail-15s-1080p.mp4"
-      cover: "assets/screenshot-2-2560x1440.png"
+    - file: "assets/v4/vibe-30s.mp4"
+      cover: "assets/v4/vibe-cover.jpg"
 
 version:
   # Required, max 50 characters (e.g. "1.0.0")
-  name: "2.0.0"
+  name: "4.0.0"
   # Required, max 1000 characters
   notes: |
     参加「圣诞空间奇境」征集赛。
 
-    V2.0.0：从自动循环演示重做为可交互作品。改为 DefaultStage（Full Space / Mixed，VST 真实客厅可见），接入 PlaneTrackingManager 平面检测落球；雪球本体加 CollisionComponent + InteractableComponent + HoverEffectComponent 与 detectSpatialTapGesture；AttachmentPanel 提供场景绑定的中文铭牌、阶段文案与操作按钮；五阶段状态机（落球 / 待摇醒 / 摇醒 / 溢出 / 反转）+ 5 秒无操作展台兜底；球内微缩世界与地面真实尺度世界双布局交叉切换；SGS 生成的微缩冬日雪村与 Poly Haven CC0 黄铜提灯作为真实资产；原创 15 秒环境音与铃铛音轨。
-  # Optional: contact email, max 155 bytes
-  contact_email: "guohao.hank@gmail.com"
-  # Optional: review notes, max 1000 characters
+    V4.0.0
+    • 雪村从雪地中心逐渐展开，暖窗、铃声和摇雪动作按同一节奏变化。
+    • 增加冰霜蕨叶穹顶和六角冰晶雪花，保留两道细金环。
+    • 调整桌面落点和提灯位置，修复反转时树身和木屋透出客厅背景的问题。
+    • 优化模型网格与场景更新，修复八音盒、铃声和和弦的加载。
+
   review_notes: |
-    云打包入口为仓库根目录（仓库根目录即 Android 工程根目录），Gradle wrapper 8.13 / AGP 8.13.x / JDK 17，构建命令 ./gradlew assembleRelease，产出唯一 release APK。仓库公开，完整 40 位 commit id 见 build.commit_sha；工程未提交 local.properties、密钥或 token，构建过程不调用 Node。
-
-    特性标签按工程实际接入的 API 填写：Mixed Reality（DefaultStage + VST）、手势互动（detectSpatialTapGesture + CollisionComponent + InteractableComponent），未接入眼动追踪与手柄特化逻辑故未标注。
-
-    审核提示：作品为 Full Space 混合现实应用，建议在 VST 透视环境下审阅平面检测落球与手势摇醒流程；若 5 秒无操作会自动播放一遍完整展台演示。素材均来自 PICO 模拟器空间截图实录与原创生成，非静态 Demo / 概念视频 / 纯模型展示。
+    本次更新保留原应用和包名。启动后允许空间数据权限，使用自动演示即可观看落球、摇醒、溢出和反转。可用主按钮逐幕推进，溢出后点树切灯光、点提灯触发暖光和飘雪，反转时可换铭牌。展示视频为 PICO 模拟器连续实录，包含一次回场。
 
 build:
   # Required: https://github.com/<owner>/<repo>
@@ -68,13 +59,12 @@ build:
   # Required: public | private
   repo_visibility: "public"
   # Optional: 40-char non-zero hex commit SHA (omit to use local git HEAD)
-  commit_sha: "fba45cf9d389b0f6a495c307a8048b5965afceb6"
   # Required: android_spatial | unity | ue | godot | custom (max 20 characters)
   tech_stack: "android_spatial"
   # Required: Claude Code | Codex CLI | Cursor | GitHub Copilot | Trae CLI | custom (max 20 characters)
   ai_tool: "custom"
   # Required: AI model name used during development
-  ai_model: "Claude Opus"
+  ai_model: "Gemini 4 Neon / HY4-Flash / GPT-6 (Codex)"
   # Required: at least 1 of body_tracking | hand_tracking | eye_tracking | expression_simulation | avatar | mixed_reality | mixed_reality_capture | controller_support | none (none cannot be combined with others)
   features:
     - mixed_reality

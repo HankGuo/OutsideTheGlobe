@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +60,7 @@ import com.pico.spatial.core.ecs.particle.ParticleEmitterShape
 import com.pico.spatial.core.ecs.particle.ParticleEmitterShapeType
 import com.pico.spatial.core.ecs.particle.ParticleFloatVaryingProperty
 import com.pico.spatial.core.ecs.particle.ParticleSimulation
+import com.pico.spatial.core.ecs.particle.ParticleSpace
 import com.pico.spatial.core.ecs.particle.ParticleVaryingPropertyType
 import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.ImageBasedLightingGenerationOption
@@ -87,42 +89,48 @@ import com.pico.spatial.ui.foundation.content.panelSize
 import com.pico.spatial.ui.foundation.gesture.TargetEntity
 import com.pico.spatial.ui.foundation.gesture.detectSpatialTapGesture
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 /**
- * 《一颗装不下客厅的雪球》/ Outside the Globe —— V3.0 空间叙事作品。
+ * 《一颗装不下客厅的雪球》/ Outside the Globe —— V4.0 穆拉诺水晶空间装置版。
  *
  * 四幕完整 MR 体验：
- * 1. 落球（PLACING / IDLE）：雕花胡桃木黄铜底座 + 透明光学玻璃球 + 暖灯微缩雪村 + 球内雪落，通过平面检测落在桌面；
+ * 1. 落球（PLACING / IDLE）：雕花胡桃木黄铜底座 + 透明光学玻璃球 + 暖灯微缩雪村 + 球内雪落；
  * 2. 摇醒（SHAKE）：点击雪球或按钮触发晃动、八音盒铃铛空间音效、球内暖光渐亮与雪涡翻涌；
- * 3. 溢出（OVERFLOW）：真实尺度圣诞树（1.72m）、微缩雪村（1.65m）、复古黄铜提灯与 CC0 雪地铺满真实 VST 客厅，支持点击圣诞树切灯效、点击提灯触发暖光脉冲、随时再摇雪；
- * 4. 反转（REVEAL）：2.75m 巨型光学玻璃球穹顶与双层镀金赤道经纬环升起，把用户的真实客厅完整装进一枚巨型雪球，支持切换 4 套纪念铭牌。
+ * 3. 溢出（OVERFLOW）：真实尺度圣诞树（2.15m）、雪村、等比例黄铜提灯与 CC0 雪地铺满客厅；
+ * 4. 反转（REVEAL）：2.70m 穆拉诺冰霜蕨叶水晶穹顶在头顶绽放，客厅实体保持 100% 实心无鬼影。
  */
 private const val LOG_TAG = "OutsideTheGlobe"
 private const val SPATIAL_DATA_PERMISSION = "com.picovr.permission.SPATIAL_DATA"
-private const val TICK_MS = 50L // 20Hz 逻辑时钟
 
-// 默认雪球底座底面落点：稳稳落在茶几/桌面正中黄金构图，雕花铭牌正对观者
-private val DEFAULT_TABLE_ANCHOR = Vector3(-0.04f, 0.14f, -1.26f)
-private val OVERFLOW_GLOBE_ANCHOR = Vector3(-0.82f, 0.04f, -1.72f)
+// 默认雪球底座底面落点：拉近到更亲密的桌面尺度，强化“小雪球 → 满客厅”反差
+private val DEFAULT_TABLE_ANCHOR = Vector3(-0.04f, 0.22f, -1.08f)
+private val OVERFLOW_GLOBE_ANCHOR = Vector3(-0.88f, 0.04f, -1.62f)
 
-// 雪球光学比例（基于底座 bottom Y=0，直径 0.50m，高度 0.242m；玻璃穹顶高至 0.88m）
-private const val PEDESTAL_SCALE = 0.50f
-private const val PEDESTAL_TOP_Y = 0.228f
-private const val MINI_VILLAGE_SCALE = 0.45f
-private const val GLOBE_RADIUS = 0.285f
-private const val GLOBE_CENTER_Y = 0.405f
+// 雪球光学比例（底座宽 42cm，玻璃球直径 48cm，拉开与客厅大世界的尺度反差）
+private const val PEDESTAL_SCALE = 0.42f
+private const val PEDESTAL_TOP_Y = 0.192f
+private const val MINI_VILLAGE_SCALE = 0.38f
+private const val GLOBE_RADIUS = 0.240f
+private const val GLOBE_CENTER_Y = 0.340f
 
-// 客厅真实尺度布局（贴合客厅平面 Y=0.02m，圣诞树与雪村高耸入画）
+// 客厅真实尺度布局（修正提灯过大的“小人国”错位，扩大雪地半径并拉开双树环抱感）
 private const val ROOM_FLOOR_Y = 0.02f
 private const val ROOM_VILLAGE_SCALE = 2.08f
 private const val ROOM_TREE_MAIN_SCALE = 2.15f
-private const val ROOM_TREE_SIDE_SCALE = 1.72f
-private const val ROOM_LANTERN_SCALE = 1.55f
+private const val ROOM_TREE_SIDE_SCALE = 1.78f
+private const val ROOM_LANTERN_SCALE = 0.78f // 0.294m * 0.78 ≈ 22.9cm，真实手持马灯比例
+
+// 分离灯实体后，三种照明会同时生效。按各灯的物理单位衰减，保留三套氛围的相对强弱。
+private const val KEY_GAIN = 0.018f
+private const val FILL_GAIN = 0.16f
+private const val RIM_GAIN = 0.40f
 
 private fun varying(value: Float) =
     ParticleFloatVaryingProperty(ParticleVaryingPropertyType.CONSTANT, value, 0f)
@@ -184,11 +192,6 @@ private class SceneRig {
     var roomSnowEntity: Entity? = null
     var outerSnowEntity: Entity? = null
     var reversalShell: Entity? = null
-    var reversalUpperRing: Entity? = null
-    var reversalEquatorRing: Entity? = null
-    var reversalLowerRing: Entity? = null
-    var reversalArchA: Entity? = null
-    var reversalArchB: Entity? = null
     var snowFloorPad: Entity? = null
 
     var pedestalHolder: Entity? = null
@@ -225,9 +228,24 @@ private class SceneRig {
     var snowDiffTex: TextureResource? = null
     var snowNormTex: TextureResource? = null
     var snowRoughTex: TextureResource? = null
+    var frostDomeTex: TextureResource? = null
+    var snowflakeTex: TextureResource? = null
+    var snowGroundMat: PhysicallyBasedMaterial? = null
     var iblReady = false
 
     val audio = SpatialAudioController()
+
+    // 记录已提交的状态，静止时不向空间运行时重复写入同一个值。
+    var lastArrival = Float.NaN
+    var lastOverflow = Float.NaN
+    var lastReveal = Float.NaN
+    var lastRoomOpacity = 0f
+    var lastMood: LightingMood? = null
+    var lastEnergy = Float.NaN
+    var lastVortex = Float.NaN
+    var globeRate = 95
+    var roomRate = 0
+    var outerRate = 0
 
     @Volatile
     var targetAnchor: Vector3 = DEFAULT_TABLE_ANCHOR
@@ -246,10 +264,15 @@ private class SceneRig {
         runCatching { snowDiffTex?.close() }
         runCatching { snowNormTex?.close() }
         runCatching { snowRoughTex?.close() }
+        runCatching { frostDomeTex?.close() }
+        runCatching { snowflakeTex?.close() }
         iblTexture = null
         snowDiffTex = null
         snowNormTex = null
         snowRoughTex = null
+        frostDomeTex = null
+        snowflakeTex = null
+        snowGroundMat = null
     }
 }
 
@@ -261,19 +284,30 @@ fun GlobeExperience() {
     var uiTick by remember { mutableIntStateOf(0) }
     val panelSize = panelSize(365.dp, Dp.Unspecified)
 
-    // 1. 20Hz 逻辑时钟（5Hz 刷新 SpatialUI 文案，保持流畅且低重组开销）
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(TICK_MS)
-            story.step { enteredAct ->
-                when (enteredAct) {
-                    Act.SHAKE -> rig.audio.playShakeChime()
-                    Act.OVERFLOW, Act.REVEAL -> rig.audio.playBloomChord()
-                    else -> Unit
-                }
+    val onEnter: (Act) -> Unit = remember {
+        { act ->
+            Log.i(LOG_TAG, "GlobeAct $act")
+            when (act) {
+                Act.SHAKE -> rig.audio.playShakeChime()
+                Act.OVERFLOW, Act.REVEAL -> rig.audio.playBloomChord()
+                else -> Unit
             }
-            if (story.totalTicks % 4 == 0) {
-                uiTick = story.totalTicks
+            uiTick++
+        }
+    }
+
+    // 1. 叙事和渲染共用帧时钟。仅在入幕或交互后刷新面板。
+    LaunchedEffect(Unit) {
+        var lastFrameNs = 0L
+        while (true) {
+            withFrameNanos { frameNs ->
+                val dtSec = if (lastFrameNs == 0L) 0f else
+                    ((frameNs - lastFrameNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                lastFrameNs = frameNs
+                if (rig.ready && !rig.disposed) {
+                    story.advanceSmooth(dtSec, onEnter)
+                    updateSceneFrame(rig, story, dtSec)
+                }
             }
         }
     }
@@ -309,27 +343,20 @@ fun GlobeExperience() {
                 val anchor = update.anchor
                 val isHorizontalUp = anchor.planeOrientation == PlaneOrientation.HORIZONTAL_UPWARD
                 val isValidSurface = anchor.semantics == SemanticLabelType.TABLE ||
-                    anchor.semantics == SemanticLabelType.FLOOR ||
                     anchor.semantics == SemanticLabelType.UNKNOWN
                 if (!isHorizontalUp || !isValidSurface) return@subscribeAnchorUpdate
 
-                val rawPos = anchor.transform.position
-                val stagePos = runCatching {
-                    rig.sceneRoot.convertPositionFrom(rawPos, rig.sceneRoot)
-                }.getOrElse { rawPos }
+                // 修复旧版 convertPositionFrom(rawPos, self) 自己转自己的空操作 Bug
+                val stagePos = anchor.transform.position
 
-                // 仅采用用户前方合理范围内的真实桌面/地面锚点，避免异常远处坐标把雪球传到墙后
-                val horizDist = sqrt(stagePos.x * stagePos.x + stagePos.z * stagePos.z)
-                val reasonable = horizDist in 0.65f..2.60f && stagePos.z < -0.45f && stagePos.y in 0.0f..1.25f
-                if (!reasonable) return@subscribeAnchorUpdate
-
-                // 若检测到地面（y < 0.15m），稳稳落在茶几/桌面上；桌面则直接贴合桌表面
-                val placedY = if (stagePos.y < 0.15f) 0.14f else stagePos.y.coerceIn(0.14f, 0.95f)
-                rig.targetAnchor = Vector3(stagePos.x.coerceIn(-0.6f, 0.6f), placedY, stagePos.z)
+                // 地面中心和偏在视野边缘的平面不能作为桌心。继续等候合适的桌面，
+                // 未找到时保留默认落点，避免将侧面的锚点硬截到茶几边沿。
+                if (stagePos.x !in -0.32f..0.32f ||
+                    stagePos.z !in -1.85f..-0.85f ||
+                    stagePos.y !in 0.18f..0.95f
+                ) return@subscribeAnchorUpdate
+                rig.targetAnchor = stagePos
                 rig.planeFound = true
-                if (story.act == Act.PLACING) {
-                    story.transitionTo(Act.IDLE)
-                }
             }
         }.onFailure { err ->
             Log.w(LOG_TAG, "PlaneTracking subscribe unavailable: ${err.message}")
@@ -346,166 +373,231 @@ fun GlobeExperience() {
         }
     }
 
-    // 3. 异步加载全部真实 3D GLB 主角、CC0 PBR 贴图与圣诞 HDRI（绝不吞 CancellationException）
+    // 3. 同步纹理读取放在 IO 线程，GLB 使用挂起接口。材质绑定和实体操作留在主线程。
     LaunchedEffect(Unit) {
-        while (!rig.ready) delay(TICK_MS)
+        while (!rig.ready) withFrameNanos { }
 
-        // (a) 加载 Poly Haven CC0 圣诞客厅 HDRI 作为局部 IBL 环境反射
-        safeLoad("christmas_studio_1k.hdr") {
-            val opt = ImageBasedLightingGenerationOption().apply {
-                name = "ChristmasStudioIBL"
-                textureEncoding = TextureEncoding.LINEAR
-                colorSpace = TextureColorSpace.SRGB
-                desiredCubemapFaceSize = 256L
-                sampleQuality = ImageBasedLightingSampleQuality.NORMAL
+        coroutineScope {
+            val hdrJob = async(Dispatchers.IO) {
+                safeLoad("christmas_studio_1k.hdr") {
+                    val opt = ImageBasedLightingGenerationOption().apply {
+                        name = "ChristmasStudioIBL"
+                        textureEncoding = TextureEncoding.LINEAR
+                        colorSpace = TextureColorSpace.SRGB
+                        desiredCubemapFaceSize = 256L
+                        sampleQuality = ImageBasedLightingSampleQuality.NORMAL
+                    }
+                    TextureResource.load("env/christmas_studio_1k.hdr", LoadType.FROM_ASSETS, opt)
+                }
             }
-            TextureResource.load("env/christmas_studio_1k.hdr", LoadType.FROM_ASSETS, opt)
-        }?.let { hdrTex ->
+            val frostJob = async(Dispatchers.IO) {
+                safeLoad("textures/frost_dome_360.jpg") {
+                    TextureResource.load("textures/frost_dome_360.jpg", LoadType.FROM_ASSETS)
+                }
+            }
+            val snowflakeJob = async(Dispatchers.IO) {
+                safeLoad("textures/snowflake_crystal.png") {
+                    TextureResource.load("textures/snowflake_crystal.png", LoadType.FROM_ASSETS)
+                }
+            }
+            val snowDiffJob = async(Dispatchers.IO) {
+                safeLoad("textures/snow_02_diff_1k.jpg") {
+                    TextureResource.load("textures/snow_02_diff_1k.jpg", LoadType.FROM_ASSETS)
+                }
+            }
+            val snowNormJob = async(Dispatchers.IO) {
+                safeLoad("textures/snow_02_nor_gl_1k.jpg") {
+                    TextureResource.load("textures/snow_02_nor_gl_1k.jpg", LoadType.FROM_ASSETS)
+                }
+            }
+            val snowRoughJob = async(Dispatchers.IO) {
+                safeLoad("textures/snow_02_rough_1k.jpg") {
+                    TextureResource.load("textures/snow_02_rough_1k.jpg", LoadType.FROM_ASSETS)
+                }
+            }
+            val pedestalJob = async {
+                safeLoad("models/globe_pedestal.glb") { Entity.loadSuspend("asset://models/globe_pedestal.glb") }
+            }
+            val miniVillageJob = async {
+                safeLoad("models/christmas_village.glb (mini)") { Entity.loadSuspend("asset://models/christmas_village.glb") }
+            }
+            val roomVillageJob = async {
+                safeLoad("models/christmas_village.glb (room)") { Entity.loadSuspend("asset://models/christmas_village.glb") }
+            }
+            val treeMainJob = async {
+                safeLoad("models/christmas_tree.glb (main)") { Entity.loadSuspend("asset://models/christmas_tree.glb") }
+            }
+            val treeSideJob = async {
+                safeLoad("models/christmas_tree.glb (side)") { Entity.loadSuspend("asset://models/christmas_tree.glb") }
+            }
+            val lanternJob = async {
+                safeLoad("models/Lantern_01.glb") { Entity.loadSuspend("asset://models/Lantern_01.glb") }
+            }
+
+            // (a) 挂载 HDRI IBL
+            hdrJob.await()?.let { hdrTex ->
+                if (!rig.disposed) {
+                    rig.iblTexture = hdrTex
+                    runCatching {
+                        rig.iblEntity.components.set(
+                            ImageBasedLightComponent::class.java,
+                            ImageBasedLightComponent(ImageBasedLightSource.Single(hdrTex), 2.10f),
+                        )
+                        rig.iblReady = true
+                        rig.globeRoot.bindIblRecursively(rig.iblEntity)
+                        rig.roomWorldRoot.bindIblRecursively(rig.iblEntity)
+                    }.onFailure { err -> Log.w(LOG_TAG, "IBL attach fallback: ${err.message}") }
+                }
+            }
+
+            // (b) 挂载穆拉诺冰霜蕨叶穹顶贴图（纯黑底加法混合）
+            frostJob.await()?.let { frostTex ->
+                if (!rig.disposed) {
+                    rig.frostDomeTex = frostTex
+                    runCatching {
+                        rig.reversalGlassMat?.setBaseColorTexture(frostTex)
+                        rig.reversalGlassMat?.setOpacity(0.72f * story.revealMix)
+                    }
+                        .onFailure { err -> Log.w(LOG_TAG, "Frost dome texture fallback: ${err.message}") }
+                }
+            }
+
+            // (c) 挂载六角冰晶雪花粒子精灵贴图
+            snowflakeJob.await()?.let { flakeTex ->
+                if (!rig.disposed) {
+                    rig.snowflakeTex = flakeTex
+                    runCatching {
+                        rig.globeSnowSim?.material?.baseColorMap = flakeTex
+                        rig.roomSnowSim?.material?.baseColorMap = flakeTex
+                        rig.outerParticles?.mainSimulation?.material?.baseColorMap = flakeTex
+                    }.onFailure { err -> Log.w(LOG_TAG, "Snowflake sprite fallback: ${err.message}") }
+                }
+            }
+
+            // (d) 异步绑定雪地 PBR 贴图
+            val sDiff = snowDiffJob.await()
+            val sNorm = snowNormJob.await()
+            val sRough = snowRoughJob.await()
             if (!rig.disposed) {
-                rig.iblTexture = hdrTex
-                runCatching {
-                    rig.iblEntity.components.set(
-                        ImageBasedLightComponent::class.java,
-                        ImageBasedLightComponent(ImageBasedLightSource.Single(hdrTex), 2.35f),
-                    )
-                    rig.iblReady = true
-                    rig.globeRoot.bindIblRecursively(rig.iblEntity)
-                    rig.roomWorldRoot.bindIblRecursively(rig.iblEntity)
-                }.onFailure { err ->
-                    Log.w(LOG_TAG, "IBL attach fallback: ${err.message}")
+                rig.snowGroundMat?.apply {
+                    sDiff?.let { rig.snowDiffTex = it; runCatching { setBaseColorTexture(it) } }
+                    sNorm?.let { rig.snowNormTex = it; runCatching { setNormalTexture(it); setNormalScale(0.60f) } }
+                    sRough?.let { rig.snowRoughTex = it; runCatching { setRoughnessTexture(it) } }
+                }
+            }
+
+            // (e) 雕花胡桃木+黄铜铭牌雪球底座
+            pedestalJob.await()?.let { model ->
+                if (!rig.disposed) {
+                    val holder = Entity().apply { setName("PedestalHolder") }
+                    holder.setScale(PEDESTAL_SCALE)
+                    holder.setPos(0f, 0f, 0f)
+                    holder.setEuler(0f, 42f, 0f)
+                    holder.addChild(model)
+                    rig.globeRoot.addChild(holder)
+                    rig.pedestalHolder = holder
+                    if (rig.iblReady) holder.bindIblRecursively(rig.iblEntity)
+                }
+            } ?: run {
+                if (!rig.disposed) {
+                    val fallbackMat = PhysicallyBasedMaterial.create(BlendingMode.OPAQUE).apply {
+                        setBaseColor(Color4(0.18f, 0.11f, 0.08f, 1f))
+                        setRoughness(0.32f)
+                        setMetallic(0.10f)
+                    }
+                    val fallbackBase = ModelEntity(MeshResource.createCylinder(0.14f, 0.16f), fallbackMat)
+                    fallbackBase.setPos(0f, 0.07f, 0f)
+                    rig.globeRoot.addChild(fallbackBase)
+                }
+            }
+
+            // (f) 球内微缩圣诞雪村
+            miniVillageJob.await()?.let { model ->
+                if (!rig.disposed) {
+                    val holder = Entity().apply { setName("MiniVillageHolder") }
+                    holder.setScale(MINI_VILLAGE_SCALE)
+                    holder.setPos(0f, 0f, 0f)
+                    holder.setEuler(0f, -35f, 0f)
+                    holder.addChild(model)
+                    rig.miniWorldRoot.addChild(holder)
+                    rig.miniVillageHolder = holder
+                    if (rig.iblReady) holder.bindIblRecursively(rig.iblEntity)
+                }
+            }
+
+            // (g) 客厅圣诞雪村
+            roomVillageJob.await()?.let { model ->
+                if (!rig.disposed) {
+                    val holder = Entity().apply { setName("RoomVillageHolder") }
+                    // 让高出雪地约 12cm 的雪村底盘退到提灯后方，保留灯脚与命中体对齐。
+                    holder.setPos(-0.08f, 0.03f, -2.78f)
+                    holder.setScale(ROOM_VILLAGE_SCALE)
+                    holder.setEuler(0f, -32f, 0f)
+                    holder.addChild(model)
+                    rig.roomWorldRoot.addChild(holder)
+                    rig.roomVillageHolder = holder
+                    if (rig.iblReady) holder.bindIblRecursively(rig.iblEntity)
+                }
+            }
+
+            // (h) 客厅主圣诞树（右侧稍近，增强 180° 环抱感）
+            treeMainJob.await()?.let { model ->
+                if (!rig.disposed) {
+                    val holder = Entity().apply { setName("RoomTreeMainHolder") }
+                    holder.setPos(1.26f, 0.03f, -2.38f)
+                    holder.setScale(ROOM_TREE_MAIN_SCALE)
+                    holder.setEuler(0f, -20f, 0f)
+                    holder.addChild(model)
+                    rig.roomWorldRoot.addChild(holder)
+                    rig.roomTreeMainHolder = holder
+                    if (rig.iblReady) holder.bindIblRecursively(rig.iblEntity)
+                }
+            }
+
+            // (i) 左侧伴生雪松圣诞树
+            treeSideJob.await()?.let { model ->
+                if (!rig.disposed) {
+                    val holder = Entity().apply { setName("RoomTreeSideHolder") }
+                    holder.setPos(-1.34f, 0.03f, -2.45f)
+                    holder.setScale(ROOM_TREE_SIDE_SCALE)
+                    holder.setEuler(0f, 28f, 0f)
+                    holder.addChild(model)
+                    rig.roomWorldRoot.addChild(holder)
+                    rig.roomTreeSideHolder = holder
+                    if (rig.iblReady) holder.bindIblRecursively(rig.iblEntity)
+                }
+            }
+
+            // (j) 等比例复古黄铜提灯（高 ~23cm，不再比木屋一楼还高）
+            lanternJob.await()?.let { model ->
+                if (!rig.disposed) {
+                    val holder = Entity().apply { setName("RoomLanternHolder") }
+                    holder.setPos(0.54f, 0.03f, -1.78f)
+                    holder.setScale(ROOM_LANTERN_SCALE)
+                    holder.setEuler(0f, -25f, 0f)
+                    holder.addChild(model)
+                    val flameMat = UnlitMaterial.create(BlendingMode.ADD).apply {
+                        setBaseColor(Color4(1.00f, 0.78f, 0.34f, 1f))
+                        setOpacity(0.95f)
+                        setDepthWrite(false)
+                    }
+                    val flame = ModelEntity(MeshResource.createSphere(0.024f), flameMat).apply {
+                        setName("LanternWarmFlame")
+                        setPos(0f, 0.095f, 0f)
+                    }
+                    holder.addChild(flame)
+                    rig.roomWorldRoot.addChild(holder)
+                    rig.roomLanternHolder = holder
+                    if (rig.iblReady) holder.bindIblRecursively(rig.iblEntity)
                 }
             }
         }
 
-        // (b) 加载雕花胡桃木+黄铜铭牌雪球底座（雕花黄铜铭牌正对观者）
-        safeLoad("models/globe_pedestal.glb") {
-            Entity.loadSuspend("asset://models/globe_pedestal.glb")
-        }?.let { model ->
-            if (!rig.disposed) {
-                val holder = Entity().apply { setName("PedestalHolder") }
-                holder.setScale(PEDESTAL_SCALE)
-                holder.setPos(0f, 0f, 0f)
-                holder.setEuler(0f, 42f, 0f)
-                holder.addChild(model)
-                rig.globeRoot.addChild(holder)
-                rig.pedestalHolder = holder
-                if (rig.iblReady) holder.bindIblRecursively(rig.iblEntity)
-            }
-        } ?: run {
-            // 极端容错降级底座（仅 GLB 加载失败时启用）
-            if (!rig.disposed) {
-                val fallbackMat = PhysicallyBasedMaterial.create(BlendingMode.OPAQUE).apply {
-                    setBaseColor(Color4(0.18f, 0.11f, 0.08f, 1f))
-                    setRoughness(0.32f)
-                    setMetallic(0.10f)
-                }
-                val fallbackBase = ModelEntity(MeshResource.createCylinder(0.185f, 0.16f), fallbackMat)
-                fallbackBase.setPos(0f, 0.08f, 0f)
-                rig.globeRoot.addChild(fallbackBase)
-            }
-        }
-
-        // (c) 加载球内微缩圣诞雪村（带自发光暖窗，正面朝向观者）
-        safeLoad("models/christmas_village.glb (mini)") {
-            Entity.loadSuspend("asset://models/christmas_village.glb")
-        }?.let { model ->
-            if (!rig.disposed) {
-                val holder = Entity().apply { setName("MiniVillageHolder") }
-                holder.setScale(MINI_VILLAGE_SCALE)
-                holder.setPos(0f, 0f, 0f)
-                holder.setEuler(0f, -35f, 0f)
-                holder.addChild(model)
-                rig.miniWorldRoot.addChild(holder)
-                rig.miniVillageHolder = holder
-                if (rig.iblReady) holder.bindIblRecursively(rig.iblEntity)
-            }
-        }
-
-        // (d) 加载客厅真实尺度圣诞雪村（正门花环、暖光窗与石子路正对观者）
-        safeLoad("models/christmas_village.glb (room)") {
-            Entity.loadSuspend("asset://models/christmas_village.glb")
-        }?.let { model ->
-            if (!rig.disposed) {
-                val holder = Entity().apply { setName("RoomVillageHolder") }
-                holder.setPos(-0.10f, 0.03f, -2.75f)
-                holder.setScale(ROOM_VILLAGE_SCALE)
-                holder.setEuler(0f, -32f, 0f)
-                holder.addChild(model)
-                rig.roomWorldRoot.addChild(holder)
-                rig.roomVillageHolder = holder
-                if (rig.iblReady) holder.bindIblRecursively(rig.iblEntity)
-            }
-        }
-
-        // (e) 加载客厅主圣诞树（2.15m 真实人高 + 可点击切换灯效）
-        safeLoad("models/christmas_tree.glb (main)") {
-            Entity.loadSuspend("asset://models/christmas_tree.glb")
-        }?.let { model ->
-            if (!rig.disposed) {
-                val holder = Entity().apply { setName("RoomTreeMainHolder") }
-                holder.setPos(1.16f, 0.03f, -2.55f)
-                holder.setScale(ROOM_TREE_MAIN_SCALE)
-                holder.setEuler(0f, -20f, 0f)
-                holder.addChild(model)
-                rig.roomWorldRoot.addChild(holder)
-                rig.roomTreeMainHolder = holder
-                if (rig.iblReady) holder.bindIblRecursively(rig.iblEntity)
-            }
-        }
-
-        // (f) 加载左侧伴生雪松圣诞树（形成全景沉浸包裹感）
-        safeLoad("models/christmas_tree.glb (side)") {
-            Entity.loadSuspend("asset://models/christmas_tree.glb")
-        }?.let { model ->
-            if (!rig.disposed) {
-                val holder = Entity().apply { setName("RoomTreeSideHolder") }
-                holder.setPos(-1.28f, 0.03f, -2.62f)
-                holder.setScale(ROOM_TREE_SIDE_SCALE)
-                holder.setEuler(0f, 28f, 0f)
-                holder.addChild(model)
-                rig.roomWorldRoot.addChild(holder)
-                rig.roomTreeSideHolder = holder
-                if (rig.iblReady) holder.bindIblRecursively(rig.iblEntity)
-            }
-        }
-
-        // (g) 加载 Poly Haven CC0 摄影测量黄铜提灯 + 内部暖色烛芯光点
-        safeLoad("models/Lantern_01.glb") {
-            Entity.loadSuspend("asset://models/Lantern_01.glb")
-        }?.let { model ->
-            if (!rig.disposed) {
-                val holder = Entity().apply { setName("RoomLanternHolder") }
-                holder.setPos(0.52f, 0.03f, -1.94f)
-                holder.setScale(ROOM_LANTERN_SCALE)
-                holder.setEuler(0f, -25f, 0f)
-                holder.addChild(model)
-                val flameMat = UnlitMaterial.create(BlendingMode.ADD).apply {
-                    setBaseColor(Color4(1.00f, 0.78f, 0.34f, 1f))
-                    setOpacity(0.95f)
-                    setDepthWrite(false)
-                }
-                val flame = ModelEntity(MeshResource.createSphere(0.022f), flameMat).apply {
-                    setName("LanternWarmFlame")
-                    setPos(0f, 0.095f, 0f)
-                }
-                holder.addChild(flame)
-                rig.roomWorldRoot.addChild(holder)
-                rig.roomLanternHolder = holder
-                if (rig.iblReady) holder.bindIblRecursively(rig.iblEntity)
-            }
-        }
-
-        // (h) 启动原创冬日八音盒环境音与空间交互音效
+        // (k) 启动原创冬日八音盒环境音与空间交互音效
         if (!rig.disposed) {
             rig.audio.attachAndStart(rig.ambientAudioEntity, rig.globeRoot)
         }
     }
-
-    // 读取刷新状态驱动 SpatialUI 文案更新
-    @Suppress("UNUSED_VARIABLE")
-    val syncTick = uiTick
-    val copy = copyFor(story.act, story.nameplate)
-    val mood = story.mood
 
     // 4. SpatialView：直接绑定 3D 手势命中分发（修掉旧版挂在空 Box 的缺陷）
     SpatialView(
@@ -521,124 +613,23 @@ fun GlobeExperience() {
                         rig.treeHitEntity -> {
                             story.cycleMood()
                             rig.audio.playShakeChime()
-                            uiTick = story.totalTicks + 1
+                            uiTick++
                         }
                         rig.lanternHitEntity -> {
                             story.triggerLanternFlare()
                             story.triggerShakeBurst()
                             rig.audio.playShakeChime()
-                            uiTick = story.totalTicks + 1
+                            uiTick++
                         }
                         rig.globeHitEntity -> {
-                            story.advanceManually { enteredAct ->
-                                when (enteredAct) {
-                                    Act.SHAKE -> rig.audio.playShakeChime()
-                                    Act.OVERFLOW, Act.REVEAL -> rig.audio.playBloomChord()
-                                    else -> Unit
-                                }
-                            }
-                            uiTick = story.totalTicks + 1
+                            story.advanceManually(onEnter)
                         }
                         else -> Unit
                     }
                 }
             },
         update = { _, _ ->
-            if (!rig.ready || rig.disposed) return@SpatialView
-            val t = story.totalTicks
-            val p = story.progress()
-            val act = story.act
-            val overflow = story.overflowMix
-            val reveal = story.revealMix
-            val snow = story.snowIntensity
-            val currentMood = story.mood
-
-            // A. 雪球落点平滑跟随 + PLACING 落下；溢出时优雅落座到雪地左前方，绝不半空悬停
-            rig.currentAnchor = lerp(rig.currentAnchor, rig.targetAnchor, 0.08f)
-            val baseAnchor = rig.currentAnchor
-            val sideBlend = overflow.coerceIn(0f, 1f)
-            val anchor = lerp(baseAnchor, OVERFLOW_GLOBE_ANCHOR, easeInOutCubic(sideBlend))
-            val dropOffset = if (act == Act.PLACING) (1f - easeInOutCubic(p)) * 0.28f else 0f
-            rig.globeRoot.setPos(anchor.x, anchor.y + dropOffset, anchor.z)
-            rig.globeRoot.setScale(lerp(1f, 0.56f, sideBlend))
-
-            // B. 摇晃脉冲与球内微缩世界优雅旋转（始终面向观者展示正门与暖灯窗）
-            val shakeAmt = if (story.shakeImpulseTicks > 0) {
-                val env = (story.shakeImpulseTicks / 48f).coerceIn(0f, 1f)
-                sin(t * 1.45f) * 10.5f * env
-            } else {
-                0f
-            }
-            val gentleYaw = sin(t * 0.014f) * 5f
-            rig.globeRoot.setEuler(shakeAmt * 0.32f, gentleYaw + shakeAmt * 0.45f, shakeAmt)
-            rig.miniVillageHolder?.setEuler(0f, -32f + sin(t * 0.018f) * 24f, 0f)
-
-            // 雪球玻璃壳（BlendingMode.FADE）：清晰水晶弧光与高透内部视角
-            val domeOpacity = (0.17f - overflow * 0.04f + reveal * 0.03f).coerceIn(0.11f, 0.20f)
-            rig.glassDomeMat?.setOpacity(domeOpacity)
-            rig.glassDome?.setScale(1f)
-
-            // C. 客厅真实尺度世界（圣诞树 + 雪村 + CC0 提灯 + PBR 雪地）：从地表柔顺生长绽放
-            val roomVisibleScale = if (overflow > 0.015f) lerp(0.01f, 1f, easeInOutCubic(overflow)) else 0.0005f
-            rig.roomWorldRoot.setScale(roomVisibleScale)
-            rig.roomOpacity?.opacity = overflow.coerceIn(0f, 1f)
-            rig.roomTreeMainHolder?.setEuler(0f, -20f + sin(t * 0.015f) * 2.5f, 0f)
-            rig.roomLanternHolder?.setEuler(0f, -25f + cos(t * 0.02f) * 3.5f, 0f)
-
-            // 碰撞体在溢出时启用位置同步，未溢出时缩小避免误触
-            rig.treeHitEntity?.setScale(if (overflow > 0.45f) 1f else 0.001f)
-            rig.lanternHitEntity?.setScale(if (overflow > 0.45f) 1f else 0.001f)
-
-            // D. 高潮：固定安全半径 2.70m（始终包裹在相机外侧，永不穿墙挡镜头！）通过纯透明渐显与旋转展开
-            val revEase = easeInOutCubic(reveal)
-            val revVisible = revEase > 0.015f
-            rig.reversalDomeRoot.setScale(if (revVisible) 1f else 0.0005f)
-            rig.reversalDomeRoot.setPos(0f, 0.85f, -1.25f)
-            rig.reversalOpacity?.opacity = revEase
-            rig.reversalGlassMat?.setOpacity(0.075f * revEase)
-            rig.reversalGoldMat?.setEmissiveColor(currentMood.rimGlowEmissive)
-            rig.reversalUpperRing?.setEuler(4f, t * 0.24f, 0f)
-            rig.reversalEquatorRing?.setEuler(1.5f, -t * 0.14f, 0f)
-            rig.reversalLowerRing?.setEuler(0f, -t * 0.16f, 0f)
-            rig.reversalArchA?.setEuler(0f, 34f + t * 0.12f, 90f)
-            rig.reversalArchB?.setEuler(0f, -34f - t * 0.12f, 90f)
-
-            // E. 三盏物理单位动态光（Lux / Lumens，克制且通透立体）
-            val flareBoost = if (story.lanternFlareTicks > 0) {
-                (story.lanternFlareTicks / 36f) * 0.55f
-            } else {
-                0f
-            }
-            val energy = (0.75f + overflow * 0.35f + reveal * 0.20f + flareBoost).coerceIn(0.65f, 1.55f)
-            rig.hearthPointLight?.apply {
-                color = currentMood.pointColor
-                intensity = currentMood.pointBase * energy
-                attenuationRadius = 4.8f + overflow * 2.5f
-            }
-            rig.accentSpotLight?.apply {
-                color = currentMood.spotColor
-                intensity = currentMood.spotBase * (0.85f + 0.35f * energy)
-            }
-            rig.keyDirLight?.apply {
-                color = currentMood.dirColor
-                intensity = currentMood.dirBase * (0.90f + 0.18f * energy)
-            }
-
-            // F. 三层 GPU 雪粒子：球内雪涡 + 客厅 360° 飘雪 + 巨型玻璃球外巨雪
-            rig.globeSnowSim?.vortexStrength = if (story.shakeImpulseTicks > 0) 3.4f else 0.55f + snow * 0.8f
-            rig.globeParticles?.birthRateFull = varying(45f + snow * 140f)
-            rig.globeParticles?.isEmitting = true
-
-            rig.roomParticles?.birthRateFull = varying(if (overflow > 0.12f) 110f * overflow + 90f * snow else 0f)
-            rig.roomParticles?.isEmitting = overflow > 0.12f
-            rig.roomSnowSim?.vortexStrength = 0.25f + reveal * 0.45f
-
-            rig.outerParticles?.birthRateFull = varying(if (reveal > 0.15f) 140f * reveal else 0f)
-            rig.outerParticles?.isEmitting = reveal > 0.15f
-
-            // G. 入场淡入
-            val arrive = if (act == Act.PLACING) easeInOutCubic(p) else 1f
-            rig.globeOpacity?.opacity = arrive
+            // 3D 连续动画已迁移到 withFrameNanos → updateSceneFrame()，此处不再重复逐帧覆盖
         },
         attachments = {
             AttachmentPanel(
@@ -646,38 +637,33 @@ fun GlobeExperience() {
                 size = panelSize,
                 alignment = AttachmentPanelComponent.Alignment.CENTER_LEFT,
             ) {
+                // 在面板自己的组合中读取状态，换幕时不重建 SpatialView 的附件。
+                val copy = remember(uiTick) { copyFor(story.act, story.nameplate) }
                 SpatialStoryDock(
                     copy = copy,
-                    moodLabel = mood.label,
+                    moodLabel = story.mood.label,
                     autoShowcase = story.autoShowcase,
                     onPrimary = {
-                        story.advanceManually { enteredAct ->
-                            when (enteredAct) {
-                                Act.SHAKE -> rig.audio.playShakeChime()
-                                Act.OVERFLOW, Act.REVEAL -> rig.audio.playBloomChord()
-                                else -> Unit
-                            }
-                        }
-                        uiTick = story.totalTicks + 1
+                        story.advanceManually(onEnter)
                     },
                     onShakeSnow = {
                         story.triggerShakeBurst()
                         rig.audio.playShakeChime()
-                        uiTick = story.totalTicks + 1
+                        uiTick++
                     },
                     onSwitchMood = {
                         story.cycleMood()
                         rig.audio.playShakeChime()
-                        uiTick = story.totalTicks + 1
+                        uiTick++
                     },
                     onSwitchNameplate = {
                         story.cycleNameplate()
                         rig.audio.playShakeChime()
-                        uiTick = story.totalTicks + 1
+                        uiTick++
                     },
                     onToggleAuto = {
                         story.toggleAutoShowcase()
-                        uiTick = story.totalTicks + 1
+                        uiTick++
                     },
                 )
             }
@@ -694,6 +680,125 @@ fun GlobeExperience() {
             content.addEntity(panel)
         }
     }
+}
+
+/** 仅在发射速率变化时分配 SDK 属性，跨过零点时才开关发射器。 */
+private fun ParticleComponent?.updateRate(previous: Int, rate: Int): Int {
+    if (this != null && previous != rate) {
+        birthRateFull = varying(rate.toFloat())
+        if ((previous > 0) != (rate > 0)) isEmitting = rate > 0
+    }
+    return rate
+}
+
+private fun updateSceneFrame(rig: SceneRig, story: StoryController, dtSec: Float) {
+    val t = story.animTimeSec
+    val overflow = story.overflowMix
+    val reveal = story.revealMix
+    val roomChanged = rig.lastOverflow != overflow
+    val domeChanged = rig.lastReveal != reveal
+    val mood = story.mood
+    val moodChanged = rig.lastMood != mood
+
+    // A. 锚点收敛后停止写位置。找到桌面只改变落点，不截断落球动画。
+    val target = rig.targetAnchor
+    val moving = rig.currentAnchor !== target
+    if (moving) {
+        val a = lerp(rig.currentAnchor, target, 1f - kotlin.math.exp(-dtSec * 2.8f))
+        val delta = abs(a.x - target.x) + abs(a.y - target.y) +
+            abs(a.z - target.z)
+        rig.currentAnchor = if (delta < 0.0001f) target else a
+    }
+    val arrive = story.arrival
+    if (moving || roomChanged || rig.lastArrival != arrive) {
+        val anchor = lerp(rig.currentAnchor, OVERFLOW_GLOBE_ANCHOR, overflow)
+        rig.globeRoot.setPos(anchor.x, anchor.y + (1f - arrive) * 0.24f, anchor.z)
+    }
+    if (rig.lastArrival != arrive) rig.globeOpacity?.opacity = arrive
+    if (roomChanged) rig.globeRoot.setScale(lerp(1f, 0.56f, overflow))
+    if (roomChanged || domeChanged) {
+        rig.glassDomeMat?.setOpacity(0.16f - overflow * 0.04f + reveal * 0.03f)
+    }
+
+    // B. 每次摇动从零角起振，微缩村保持独立转动。
+    val shake = story.shakeAngle
+    rig.globeRoot.setEuler(shake * 0.30f, sin(t * 0.28f) * 4.5f + shake * 0.42f, shake)
+    rig.miniVillageHolder?.setEuler(0f, -32f + sin(t * 0.36f) * 22f, 0f)
+
+    // C. 绕雪地中心展开，避免雪村从观察者脚下快速扫过。完全展开后回到原布局。
+    val roomActive = overflow > 0.012f
+    if (roomActive != (rig.lastOverflow > 0.012f)) {
+        rig.roomWorldRoot.enabled = roomActive
+        rig.roomSnowEntity?.enabled = roomActive
+    }
+    if (roomActive) {
+        if (roomChanged) {
+            val scale = lerp(0.20f, 1f, overflow)
+            rig.roomWorldRoot.setScale(scale)
+            rig.roomWorldRoot.setPos(0f, ROOM_FLOOR_Y, -2.35f * (1f - scale))
+        }
+        val opacity = if (story.act == Act.REVEAL) 1f else smoothStep(overflow / 0.65f)
+        if (rig.lastRoomOpacity != opacity) {
+            rig.roomOpacity?.opacity = opacity
+            rig.lastRoomOpacity = opacity
+        }
+        rig.roomTreeMainHolder?.setEuler(0f, -20f + sin(t * 0.32f) * 2.2f, 0f)
+        rig.roomLanternHolder?.setEuler(0f, -25f + cos(t * 0.42f) * 3.0f, 0f)
+    }
+    val hitEnabled = overflow > 0.45f
+    if (hitEnabled != (rig.lastOverflow > 0.45f)) {
+        rig.treeHitEntity?.enabled = hitEnabled
+        rig.lanternHitEntity?.enabled = hitEnabled
+    }
+
+    // D. 有限角度的慢摆让霜纹留在视野边缘。两道圆环无需逐帧绕自身轴旋转。
+    val revActive = reveal > 0.012f
+    if (revActive != (rig.lastReveal > 0.012f)) rig.reversalDomeRoot.enabled = revActive
+    if (revActive) {
+        if (domeChanged) {
+            rig.reversalOpacity?.opacity = reveal
+            val domeGain = if (rig.frostDomeTex != null) 0.72f else 0.06f
+            rig.reversalGlassMat?.setOpacity(domeGain * reveal)
+        }
+        rig.reversalShell?.setEuler(0f, 30f + sin(t * 0.20f) * 10f, 0f)
+    }
+
+    // E. 摇醒时暖窗先亮，主光沿用各氛围的原始设置。
+    if (moodChanged) {
+        rig.hearthPointLight?.color = mood.pointColor
+        rig.accentSpotLight?.color = mood.spotColor
+        rig.keyDirLight?.color = mood.dirColor
+        rig.reversalGoldMat?.setEmissiveColor(mood.rimGlowEmissive)
+    }
+    if (roomChanged) rig.hearthPointLight?.attenuationRadius = 4.8f + overflow * 2.5f
+    val flare = story.lanternFlareSec / 1.8f * 0.55f
+    val warm = smoothStep((story.snowIntensity - 0.30f) / 0.97f) * (1f - overflow) * 0.24f
+    val energy = (0.78f + warm + overflow * 0.32f + reveal * 0.18f + flare).coerceAtMost(1.55f)
+    if (moodChanged || abs(rig.lastEnergy - energy) > 0.001f) {
+        rig.hearthPointLight?.intensity = mood.pointBase * FILL_GAIN * energy
+        rig.accentSpotLight?.intensity = mood.spotBase * RIM_GAIN * (0.42f + 0.18f * energy)
+        rig.keyDirLight?.intensity = mood.dirBase * KEY_GAIN * (0.90f + 0.16f * energy)
+        rig.lastEnergy = energy
+    }
+
+    // F. 保持原有粒子数量、寿命、尺寸和速度。速率按每秒整粒更新。
+    val snow = story.snowIntensity
+    val vortex = if (story.shakeImpulseSec > 0f) 1.65f else 0.45f + snow * 0.45f
+    if (rig.lastVortex.isNaN() || abs(rig.lastVortex - vortex) > 0.002f) {
+        rig.globeSnowSim?.vortexStrength = vortex
+        rig.lastVortex = vortex
+    }
+    if (domeChanged) rig.roomSnowSim?.vortexStrength = 0.22f + reveal * 0.40f
+    rig.globeRate = rig.globeParticles.updateRate(rig.globeRate, (48f + snow * 120f).toInt())
+    val roomRate = if (overflow > 0.12f) (95f * overflow + 75f * snow).toInt() else 0
+    rig.roomRate = rig.roomParticles.updateRate(rig.roomRate, roomRate)
+    val outerRate = if (reveal > 0.15f) (120f * reveal).toInt() else 0
+    rig.outerRate = rig.outerParticles.updateRate(rig.outerRate, outerRate)
+
+    rig.lastArrival = arrive
+    rig.lastOverflow = overflow
+    rig.lastReveal = reveal
+    rig.lastMood = mood
 }
 
 private fun buildInitialScene(rig: SceneRig) {
@@ -752,28 +857,31 @@ private fun buildInitialScene(rig: SceneRig) {
     rig.globeRoot.addChild(globeHit)
     rig.globeHitEntity = globeHit
 
-    // 3. 球内微缩雪花粒子（严格约束在半径 0.21m 球壳以内，清晰闪耀）
+    // 3. 球内微缩雪花粒子（收紧发射半径至 0.145m 与短生命周期，防止摇晃时穿模飞出玻璃壳）
     val globeSnow = Entity().apply {
         setName("GlobeInnerSnow")
-        setPos(0f, GLOBE_CENTER_Y + 0.04f, 0f)
+        setPos(0f, GLOBE_CENTER_Y + 0.02f, 0f)
     }
     val globeParticles = ParticleComponent().apply {
         emitterShape = ParticleEmitterShape(
             ParticleEmitterShapeType.SPHERE,
-            Vector3(0.20f),
+            Vector3(0.145f),
             ParticleEmissionLocation.VOLUME,
             360f,
             0f,
         )
         mainSimulation.material.blendingMode = ParticleBlendingMode.ADDITIVE
-        mainSimulation.maxParticleCount = 420
-        mainSimulation.lifetime = varying(4.2f)
-        mainSimulation.startSize = varying(0.0095f)
-        mainSimulation.startSpeed = varying(0.022f)
-        mainSimulation.emitSpreadingAngle = 45f
+        // 整个生命周期都跟随玻璃壳平移、缩放和摇晃。
+        mainSimulation.simulationSpace = ParticleSpace.LOCAL
+        mainSimulation.descriptionSpace = ParticleSpace.LOCAL
+        mainSimulation.maxParticleCount = 380
+        mainSimulation.lifetime = varying(2.6f)
+        mainSimulation.startSize = varying(0.015f)
+        mainSimulation.startSpeed = varying(0.018f)
+        mainSimulation.emitSpreadingAngle = 40f
         mainSimulation.isVortexEnabled = true
-        mainSimulation.vortexStrength = 0.85f
-        mainSimulation.acceleration = Vector3(0f, -0.016f, 0f)
+        mainSimulation.vortexStrength = 0.65f
+        mainSimulation.acceleration = Vector3(0f, -0.015f, 0f)
         birthRateFull = varying(95f)
         isLoop = true
         isEmitting = true
@@ -784,45 +892,33 @@ private fun buildInitialScene(rig: SceneRig) {
     rig.globeParticles = globeParticles
     rig.globeSnowSim = globeParticles.mainSimulation
 
-    // 4. 客厅真实尺度世界（溢出阶段在客厅构图平面展开）
+    // 4. 客厅真实尺度世界（初始真正 setEnabled(false)，零无效遍历开销）
     rig.roomWorldRoot.setPos(0f, ROOM_FLOOR_Y, 0f)
-    rig.roomWorldRoot.setScale(0.0005f)
+    rig.roomWorldRoot.setScale(1f)
+    rig.roomWorldRoot.enabled = false
     val roomOpacity = OpacityControllerComponent(0f)
     rig.roomWorldRoot.components.set(OpacityControllerComponent::class.java, roomOpacity)
     rig.roomOpacity = roomOpacity
 
-    // 真实 CC0 snow_02 PBR 雪地圆台（衔接客厅地面与木屋、圣诞树）
+    // 真实 CC0 snow_02 PBR 雪地圆台（贴图由 LaunchedEffect 并发异步绑定，绝不阻塞主线程）
     val snowGroundMat = PhysicallyBasedMaterial.create(BlendingMode.OPAQUE).apply {
         setBaseColor(Color4(0.95f, 0.97f, 1.00f, 1f))
         setRoughness(0.90f)
         setMetallic(0.0f)
-        runCatching {
-            val diff = TextureResource.load("textures/snow_02_diff_1k.jpg", LoadType.FROM_ASSETS)
-            val norm = TextureResource.load("textures/snow_02_nor_gl_1k.jpg", LoadType.FROM_ASSETS)
-            val rough = TextureResource.load("textures/snow_02_rough_1k.jpg", LoadType.FROM_ASSETS)
-            rig.snowDiffTex = diff
-            rig.snowNormTex = norm
-            rig.snowRoughTex = rough
-            setBaseColorTexture(diff)
-            setNormalTexture(norm)
-            setNormalScale(0.60f)
-            setRoughnessTexture(rough)
-        }.onFailure { err ->
-            Log.w(LOG_TAG, "Snow PBR texture load fallback: ${err.message}")
-        }
     }
-    // SDK 6.3.4: MeshResource.createCylinder(height, radius) —— 第一参数是高度，第二参数是半径！
-    val snowPad = ModelEntity(MeshResource.createCylinder(0.030f, 2.05f), snowGroundMat).apply {
+    rig.snowGroundMat = snowGroundMat
+    // SDK 6.3.4: MeshResource.createCylinder(height, radius) —— 扩大半径至 2.65m 增强漫延感
+    val snowPad = ModelEntity(MeshResource.createCylinder(0.026f, 2.65f), snowGroundMat).apply {
         setName("LivingRoomSnowPad")
-        setPos(0f, 0.015f, -2.65f)
+        setPos(0f, 0.013f, -2.35f)
     }
     rig.roomWorldRoot.addChild(snowPad)
     rig.snowFloorPad = snowPad
 
-    // 圣诞树可交互命中体（点击切换暖金/极光/炉火主题）
+    // 圣诞树可交互命中体（同步右前新坐标）
     val treeHit = Entity().apply {
         setName("TreeInteractable")
-        setPos(1.16f, 1.08f, -2.55f)
+        setPos(1.26f, 1.08f, -2.38f)
         components.set(InteractableComponent::class.java, InteractableComponent())
         components.set(
             CollisionComponent::class.java,
@@ -833,23 +929,25 @@ private fun buildInitialScene(rig: SceneRig) {
         )
         components.set(HoverEffectComponent::class.java, HoverEffectComponent())
     }
+    treeHit.enabled = false
     rig.roomWorldRoot.addChild(treeHit)
     rig.treeHitEntity = treeHit
 
-    // 黄铜提灯可交互命中体（点击触发暖光爆发与雪花飞舞）
+    // 黄铜提灯可交互命中体（同步 0.78f 等比例尺寸与新坐标）
     val lanternHit = Entity().apply {
         setName("LanternInteractable")
-        setPos(0.52f, 0.26f, -1.94f)
+        setPos(0.54f, 0.14f, -1.78f)
         components.set(InteractableComponent::class.java, InteractableComponent())
         components.set(
             CollisionComponent::class.java,
             CollisionComponent(
-                collisionShape = listOf(ShapeResource.createSphere(radius = 0.24f)),
+                collisionShape = listOf(ShapeResource.createSphere(radius = 0.18f)),
                 physicsMaterial = PhysicsMaterialResource(),
             ),
         )
         components.set(HoverEffectComponent::class.java, HoverEffectComponent())
     }
+    lanternHit.enabled = false
     rig.roomWorldRoot.addChild(lanternHit)
     rig.lanternHitEntity = lanternHit
 
@@ -861,40 +959,41 @@ private fun buildInitialScene(rig: SceneRig) {
     val roomParticles = ParticleComponent().apply {
         emitterShape = ParticleEmitterShape(
             ParticleEmitterShapeType.BOX,
-            Vector3(3.2f, 0.35f, 3.0f),
+            Vector3(3.4f, 0.35f, 3.2f),
             ParticleEmissionLocation.VOLUME,
             360f,
             0f,
         )
         mainSimulation.material.blendingMode = ParticleBlendingMode.ADDITIVE
-        mainSimulation.maxParticleCount = 600
-        mainSimulation.lifetime = varying(7.0f)
-        mainSimulation.startSize = varying(0.018f)
-        mainSimulation.startSpeed = varying(0.04f)
+        mainSimulation.maxParticleCount = 520
+        mainSimulation.lifetime = varying(6.5f)
+        mainSimulation.startSize = varying(0.026f)
+        mainSimulation.startSpeed = varying(0.035f)
         mainSimulation.emitSpreadingAngle = 25f
         mainSimulation.isVortexEnabled = true
         mainSimulation.vortexStrength = 0.25f
-        mainSimulation.acceleration = Vector3(0f, -0.055f, 0f)
+        mainSimulation.acceleration = Vector3(0f, -0.052f, 0f)
         birthRateFull = varying(0f)
         isLoop = true
         isEmitting = false
     }
     roomSnow.components.set(ParticleComponent::class.java, roomParticles)
+    roomSnow.enabled = false
     rig.sceneRoot.addChild(roomSnow)
     rig.roomSnowEntity = roomSnow
     rig.roomParticles = roomParticles
     rig.roomSnowSim = roomParticles.mainSimulation
 
-    // 5. 高潮核心：巨型 3D 反转雪球穹顶（安全中心 (0, 0.85, -1.25)，半径 2.70m 始终包裹相机外侧！）
+    // 5. 高潮核心：穆拉诺水晶冰霜蕨叶穹顶（半径 2.70m，纯黑底加法混合霜花在头顶绽放，彻底告别黄线牢笼）
     rig.reversalDomeRoot.setPos(0f, 0.85f, -1.25f)
-    rig.reversalDomeRoot.setScale(0.0005f)
+    rig.reversalDomeRoot.setScale(1f)
+    rig.reversalDomeRoot.enabled = false
     val revOpacity = OpacityControllerComponent(0f)
     rig.reversalDomeRoot.components.set(OpacityControllerComponent::class.java, revOpacity)
     rig.reversalOpacity = revOpacity
 
-    // 使用 UnlitMaterial(ADD) 渲染极轻冰晶蓝内壁光泽，零乳白雾感、零穿镜头穿帮！
     val revGlassMat = UnlitMaterial.create(BlendingMode.ADD).apply {
-        setBaseColor(Color4(0.08f, 0.18f, 0.34f, 1f))
+        setBaseColor(Color4(0.92f, 0.96f, 1.00f, 1f))
         setOpacity(0.0f)
         setCullingMode(MaterialCullingMode.FRONT)
         setDepthWrite(false)
@@ -907,44 +1006,24 @@ private fun buildInitialScene(rig: SceneRig) {
     rig.reversalShell = revShell
     rig.reversalGlassMat = revGlassMat
 
-    // 纤细香槟金雪球天顶光环 + 底部底座围环 + 双斜向拱形经纬金肋（无遮挡地勾勒出巨型玻璃球空间轮廓！）
+    // 仅保留底部与赤道两道极细、低自发光的香槟金光学参考环（移除刺眼的粗拱形笼子）
     val revGoldMat = PhysicallyBasedMaterial.create(BlendingMode.OPAQUE).apply {
-        setBaseColor(Color4(0.96f, 0.80f, 0.44f, 1f))
-        setMetallic(0.90f)
-        setRoughness(0.16f)
-        setEmissiveColor(Color4(0.65f, 0.50f, 0.20f, 1f))
+        setBaseColor(Color4(0.88f, 0.74f, 0.44f, 1f))
+        setMetallic(0.92f)
+        setRoughness(0.18f)
+        setEmissiveColor(Color4(0.22f, 0.17f, 0.08f, 1f))
     }
-    // SDK 6.3.4: MeshResource.createTorus(outRingRadius, innerRingRadius) —— 第一参数外半径、第二参数内孔半径！
-    val upperRing = ModelEntity(MeshResource.createTorus(2.265f, 2.235f), revGoldMat).apply {
-        setName("ReversalUpperRing")
-        setPos(0f, 1.05f, 0f)
-    }
-    val equatorRing = ModelEntity(MeshResource.createTorus(2.652f, 2.632f), revGoldMat).apply {
+    val equatorRing = ModelEntity(MeshResource.createTorus(2.675f, 2.667f), revGoldMat).apply {
         setName("ReversalEquatorRing")
-        setPos(0f, 0.34f, 0f)
+        setPos(0f, 0.18f, 0f)
+        setEuler(0.8f, 0f, 0f)
     }
-    val lowerRing = ModelEntity(MeshResource.createTorus(2.500f, 2.460f), revGoldMat).apply {
+    val lowerRing = ModelEntity(MeshResource.createTorus(2.500f, 2.482f), revGoldMat).apply {
         setName("ReversalLowerRing")
         setPos(0f, -0.78f, 0f)
     }
-    val archA = ModelEntity(MeshResource.createTorus(2.672f, 2.652f), revGoldMat).apply {
-        setName("ReversalArchA")
-        setEuler(0f, 34f, 90f)
-    }
-    val archB = ModelEntity(MeshResource.createTorus(2.672f, 2.652f), revGoldMat).apply {
-        setName("ReversalArchB")
-        setEuler(0f, -34f, 90f)
-    }
-    rig.reversalDomeRoot.addChild(upperRing)
     rig.reversalDomeRoot.addChild(equatorRing)
     rig.reversalDomeRoot.addChild(lowerRing)
-    rig.reversalDomeRoot.addChild(archA)
-    rig.reversalDomeRoot.addChild(archB)
-    rig.reversalUpperRing = upperRing
-    rig.reversalEquatorRing = equatorRing
-    rig.reversalLowerRing = lowerRing
-    rig.reversalArchA = archA
-    rig.reversalArchB = archB
     rig.reversalGoldMat = revGoldMat
 
     // 穹顶外缘缓缓飘落的巨型雪花（进一步拉开内外尺度反转感）
@@ -975,18 +1054,29 @@ private fun buildInitialScene(rig: SceneRig) {
     rig.outerSnowEntity = outerSnow
     rig.outerParticles = outerParticles
 
-    // 6. 严谨 3 盏物理单位动态光系统（正前上方柔光充分照亮雪球铭牌、木屋与圣诞树彩球）
+    // 三盏灯各自拥有独立变换。暖光从前侧照亮雪球，冷光从右上方勾勒雪村。
     val lightRig = Entity().apply {
         setName("ChristmasLightRig")
-        setPos(0.15f, 1.48f, -1.45f)
-        setEuler(-28f, -15f, 0f)
     }
-    val keyDir = DirectionalLightComponent(LightingMood.WARM_GOLD.dirColor, LightingMood.WARM_GOLD.dirBase, false)
-    val hearthPt = PointLightComponent(LightingMood.WARM_GOLD.pointColor, LightingMood.WARM_GOLD.pointBase, 8.0f)
-    val accentSpot = SpotLightComponent(LightingMood.WARM_GOLD.spotColor, LightingMood.WARM_GOLD.spotBase, 11f, 30f, 58f, false)
-    lightRig.components.set(DirectionalLightComponent::class.java, keyDir)
-    lightRig.components.set(PointLightComponent::class.java, hearthPt)
-    lightRig.components.set(SpotLightComponent::class.java, accentSpot)
+    val keyDir = DirectionalLightComponent(LightingMood.WARM_GOLD.dirColor, LightingMood.WARM_GOLD.dirBase * KEY_GAIN, false)
+    val hearthPt = PointLightComponent(LightingMood.WARM_GOLD.pointColor, LightingMood.WARM_GOLD.pointBase * FILL_GAIN, 8.0f)
+    val accentSpot = SpotLightComponent(LightingMood.WARM_GOLD.spotColor, LightingMood.WARM_GOLD.spotBase * RIM_GAIN, 11f, 30f, 58f, false)
+    lightRig.addChild(Entity().apply {
+        setName("WinterKey")
+        setEuler(-42f, -24f, 0f)
+        components.set(DirectionalLightComponent::class.java, keyDir)
+    })
+    lightRig.addChild(Entity().apply {
+        setName("WarmFill")
+        setPos(-0.48f, 1.16f, -0.42f)
+        components.set(PointLightComponent::class.java, hearthPt)
+    })
+    lightRig.addChild(Entity().apply {
+        setName("SnowRim")
+        setPos(1.15f, 2.35f, -0.85f)
+        setEuler(-38f, 24f, 0f)
+        components.set(SpotLightComponent::class.java, accentSpot)
+    })
     rig.sceneRoot.addChild(lightRig)
     rig.lightRigEntity = lightRig
     rig.keyDirLight = keyDir

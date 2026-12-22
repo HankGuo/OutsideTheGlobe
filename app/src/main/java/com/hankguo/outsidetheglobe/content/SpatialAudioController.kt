@@ -42,7 +42,7 @@ internal class SpatialAudioController {
             val loopCfg = AudioResourceConfig("default", AmbisonicsType.NONE, false, true)
             loopResource = AudioResource.load(
                 "winter_loop",
-                "audio/winter_loop.wav",
+                "asset://audio/winter_loop.wav",
                 LoadType.FROM_ASSETS,
                 loopCfg,
             )
@@ -62,12 +62,12 @@ internal class SpatialAudioController {
             )
             chimeResource = AudioResource.load(
                 "shake_chime",
-                "audio/shake_chime.wav",
+                "asset://audio/shake_chime.wav",
                 LoadType.FROM_ASSETS,
             )
             bloomResource = AudioResource.load(
                 "bloom_chord",
-                "audio/bloom_chord.wav",
+                "asset://audio/bloom_chord.wav",
                 LoadType.FROM_ASSETS,
             )
         }.onFailure { err ->
