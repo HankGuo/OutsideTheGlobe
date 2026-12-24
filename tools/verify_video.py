@@ -147,6 +147,11 @@ def decode_video(ffmpeg, video, timeout):
 
 
 def extract_contact_sheet(ffmpeg, video, duration, video_stream, frames_dir, output, args):
+    # Audio can extend beyond a recorder's final video frame. Sampling the
+    # container duration in that gap produces a false missing-frame failure.
+    video_duration = finite_number(video_stream.get("duration"))
+    if video_duration is not None and video_duration > 0:
+        duration = min(duration, video_duration)
     count = args.frames
     if count == 1:
         timestamps = [duration / 2]
