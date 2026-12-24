@@ -7,51 +7,47 @@ app:
   id: "7719607629798162459"
   name: "一颗装不下客厅的雪球"
   # Required, max 80 characters
-  slogan: "摇一摇桌上的雪球，抬头看看，谁在玻璃球里？"
-  # Required, max 1000 characters
+  slogan: "找回铃声、窗光与炉火，决定雪村的去处。"
   description: |
-    桌上有一颗雪球。透过玻璃，你能看到木屋窗前的灯，还有两棵落满雪的树。
+    玻璃球里快要入夜了。屋顶的铃没有响，窗结了霜，炉火也只剩一点余温。
 
-    轻触雪球，铃铛响了。先是窗里透出暖光，接着雪地从小屋脚下向两边铺开。那盏原本小到看不清的黄铜提灯，现在就在你面前。
+    轻触雪球，提起左手边的灯。把铃挂回屋顶，转动八音盒。替木屋装好冰窗，顺着窗缝推开它。最后，把火种送进炉口，向上拨旺火苗。灯光不足时，轻触雪球补光。放错位置会消耗稳定度，可以从本章重来。
 
-    再抬头。冰霜沿着一层弧形玻璃爬上天花板，两道细金环圈住了整个客厅。刚才看着雪球的人，也进了雪球。
+    把雪球拖向左边，将这个冬夜封存在桌上。拖向右边，沿着雪地小路，看一扇扇窗在客厅里亮起来。
 
-    《一颗装不下客厅的雪球》是为 PICO × TRAE「圣诞空间奇境」征集赛创作的混合现实小品。打开后会自动演示，也可以点雪球或面板主按钮，按自己的节奏体验。轻触圣诞树，在暖金、极光和炉火之间切换。点提灯，让灯火和雪一起亮起来。最后可以换一句铭牌，留作今年的冬日纪念。
+    通关后可在 90 秒挑战里举灯寻找隐藏的物件，补光一次扣 5 秒。章节、结局和最佳成绩保存在本机。眼动微光可选。
 
-    本页画面与声音录自 PICO 模拟器。
+    为 PICO × TRAE「圣诞空间奇境」征集赛创作。展示画面来自 PICO 模拟器。
   # Required, select exactly 1 preset content tag key (avoid vibelab_server_all_apps_type_other when a specific tag applies):
   tags: [ vibelab_server_vibe_app_tag_media_entertainment ]
   # Required: game | application
-  category: "application"
+  category: "game"
   # Required: JPG/PNG, 1024x1024, <= 4MB (or uri:<remote_uri>)
   icon: uri:tos-cn-i-1f2op84boi/e20398c2-ae7b-405a-ae6b-3e8862134feb.png
   # Required: JPG/PNG, 2560x1440, <= 5MB (or uri:<remote_uri>)
-  landscape: "assets/v4/vibe-landscape.png"
-  # Required: 1-7 images, JPG/PNG, 2560x1440, <= 5MB each (or uri:<remote_uri>)
+  landscape: "assets/v6/screenshots/landscape.png"
   detail_images:
-    - "assets/v4/01-settled.png"
-    - "assets/v4/02-shake.png"
-    - "assets/v4/03-overflow.png"
-    - "assets/v4/04-reveal.png"
+    - "assets/v6/screenshots/01-first-chapter.png"
+    - "assets/v6/screenshots/02-choice.png"
+    - "assets/v6/screenshots/03-sealed.png"
+    - "assets/v6/screenshots/04-released.png"
+    - "assets/v6/screenshots/05-challenge.png"
   videos:
-    - file: "assets/v4/vibe-30s.mp4"
-      cover: "assets/v4/vibe-cover.jpg"
+    - file: "assets/v6/vibe-30s.mp4"
+      cover: "assets/v6/vibe-cover.jpg"
 
 version:
-  # Required, max 50 characters (e.g. "1.0.0")
-  name: "4.0.0"
-  # Required, max 1000 characters
+  name: "6.0.0"
   notes: |
     参加「圣诞空间奇境」征集赛。
 
-    V4.0.0
-    • 雪村从雪地中心逐渐展开，暖窗、铃声和摇雪动作按同一节奏变化。
-    • 增加冰霜蕨叶穹顶和六角冰晶雪花，保留两道细金环。
-    • 调整桌面落点和提灯位置，修复反转时树身和木屋透出客厅背景的问题。
-    • 优化模型网格与场景更新，修复八音盒、铃声和和弦的加载。
-
+    V6.0.0
+    • 三章分别通过八音盒上弦、推开冰窗和向上拨火唤醒雪屋。
+    • 重做木质底座和桌面布景。释放结局增加雪地小路、两间木屋和逐次亮起的暖窗。
+    • 支持失败重试、双结局、进度恢复、重新定位和辅助操作。
+    • 完成任一结局即可解锁 90 秒限时寻物，挑战成功后显示纪念铃。
   review_notes: |
-    本次更新保留原应用和包名。启动后允许空间数据权限，使用自动演示即可观看落球、摇醒、溢出和反转。可用主按钮逐幕推进，溢出后点树切灯光、点提灯触发暖光和飘雪，反转时可换铭牌。展示视频为 PICO 模拟器连续实录，包含一次回场。
+    轻触雪球开局。拖动提灯照亮物件，捏住物件拖回微光指引的位置再松手。第一章横拖右侧八音盒，第二章按箭头横推冰窗，第三章从炉口向上拖动。最后向左拖雪球封存或向右拖动释放。结局页可重选、重玩或开始限时挑战。空间数据不可用时显示备用桌面，眼动为可选项。展示素材为 PICO 模拟器实录，空间手势通过模拟器指针操作。
 
 build:
   # Required: https://github.com/<owner>/<repo>
@@ -64,10 +60,11 @@ build:
   # Required: Claude Code | Codex CLI | Cursor | GitHub Copilot | Trae CLI | custom (max 20 characters)
   ai_tool: "custom"
   # Required: AI model name used during development
-  ai_model: "Gemini 4 Neon / HY4-Flash / GPT-6 (Codex)"
+  ai_model: "Kimi Code / Gemini 4 Neon / HY4-Flash / GPT-6 (Codex)"
   # Required: at least 1 of body_tracking | hand_tracking | eye_tracking | expression_simulation | avatar | mixed_reality | mixed_reality_capture | controller_support | none (none cannot be combined with others)
   features:
     - mixed_reality
     - hand_tracking
+    - eye_tracking
   # Optional: 0-3 unique teammate names, max 20 characters each
   teammates: []

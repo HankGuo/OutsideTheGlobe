@@ -1,64 +1,105 @@
 # 一颗装不下客厅的雪球 · Outside the Globe
 
-**摇一摇桌上的雪球，抬头看看，谁在玻璃球里？**
+**提一盏灯，救回玻璃球里即将熄火的雪村。**
 
-这是我为 PICO × TRAE「圣诞空间奇境」征集赛做的混合现实小品。灵感来自《题西林壁》里的“只缘身在此山中”。开场时你隔着玻璃看一座小村庄。等到屋顶上方出现冰霜和金环，玻璃已经在你身后了。
+PICO × TRAE「圣诞空间奇境」参赛项目。V6.0.0 为开发候选版，商店在架版本独立维护。
 
-## V4.0.0 的四幕体验
+## 玩法
 
-1. **落球**　雪球落在桌上。透过玻璃能看到木屋、暖窗和细雪。
-2. **摇醒**　点一下雪球，听见铃铛，雪涡在玻璃里转起来。
-3. **溢出**　雪球移向左前方，雪村从雪地中心向两侧铺开。点树切换暖金、极光、炉火三种光色，点提灯触发暖光与飘雪。
-4. **反转**　抬头看霜花沿穹顶展开。两道细金环围住客厅。点「换铭牌」从四句冬日寄语里选一句。
+1. 轻触雪球，拖动左侧提灯寻找屋顶的铃。把铃拖回微光处，分段横拖右侧八音盒上弦。
+2. 举灯找到冰窗，装回木屋。沿箭头推开冰窗，让暖光透出来。
+3. 举高提灯找到火种，归位后从炉口向上拨火。
+4. 左拖封存，右拖释放。释放时桌上积雪向外展开，木屋和树从小路两边升起，四扇窗依次点亮。
+5. 完成任一结局解锁 90 秒挑战。布局随种子变化，举灯靠近才可见目标。轻触雪球补光会扣 5 秒。完成后获得纪念铃和本地成绩。
+6. 错投会降低稳定度。失败可重试，结局可重选。空间定位不可用时使用备用桌面，眼动可选。
 
-默认自动演示。轻触雪球或面板主按钮可手动推进，点「演示」切换自动模式。应用使用空间数据权限寻找桌面，未找到合适的平面时采用默认位置。
+## 空间能力与降级
 
-## 为什么重做展开动作
+- `DefaultStage` Full Space / Mixed，使用 PICO Spatial SDK 6.3.4、Kotlin SpatialUI 与 ECS。
+- `detectSpatialTapGesture` 负责开局与补光，`detectSpatialDragGesture` 负责提灯、音符、八音盒和结局拖动；同一手势通道中的短位移也复用正式开局/补光规则。射线输入使用 `dragAmount` 并修正屏幕 Y 方向，手部输入读取设备位姿；两者通过 `convertSize` 转换位移，再进入 ECS 场景坐标。
+- 提灯有球体防穿插约束；八音盒只累计横向拖动；结局有中央松手死区，必须明确向左或向右拖动才会触发。
+- 模拟器视角工具只改变观察相机的位置，不改动游戏实体。左右观察、上下观察和相机复位须与游戏内手势分开验收。
+- 空间数据权限用于桌面识别与 `WorldTrackingManager` 持久锚点。无平面、锚点找回失败或重新定位时，使用可见的默认落点。拒绝后不会在后续启动反复弹窗，点“重新找桌面”可主动重试授权。
+- 眼动微光通过 `EyeTrackingProvider` 提供额外视觉反馈，需要用户主动启用并授权；拒绝眼动权限不影响任何关卡。
+- 每个阶段只开放当前需要的实体命中区域，减少提灯、雪球和音符之间的误抓。
+- 游戏规则时钟与动画时间步分离。挑战按实际经过时间计时，动画仍使用受限时间步保证过渡稳定。
+- `ResourceIdToAdapterMap` 在 `Dispatchers.IO` 预初始化，完成后才创建 PBR 材质。`RESOURCE_MAP_READY` 与 `ASSETS_READY` 分开记录，避免首次材质初始化阻塞主线程。
+- 默认落点不依赖真实平面锚点恢复；只有实际检测到桌面的锚点才走持久位置恢复。
+- `SharedPreferences` 保存章节、已修复音符、失败状态、结局、挑战解锁与最佳成绩；损坏存档会回退到新游戏。
 
-上一版的两层缓动把主要变化压在约 0.6 秒内。V4 让落球、摇动和换幕共用帧时钟，把雪村的缩放中心移到雪地中央。按 60 Hz 的理想时间步算，从 10% 展开到 90% 约用 1.58 秒。暖窗先亮，再让雪地展开，最后才出现霜纹。这个时长描述的是动画曲线。模拟器实测仍有偶发停顿，真机表现待复核。
+## 代码结构
 
-## 技术栈与资产架构
-
-- **SDK 与引擎**：PICO Spatial SDK 6.3.4 / Kotlin SpatialUI + ECS（Gradle 8.13 / JDK 17）。
-- **核心能力**：`DefaultStage`（Mixed VST）、`com.picovr.permission.SPATIAL_DATA` 动态权限 + `PlaneTrackingManager`、`detectSpatialTapGesture` + `CollisionComponent` + `InteractableComponent` + `HoverEffectComponent`、`ImageBasedLightComponent`（CC0 圣诞客厅 HDRI）、物理单位三灯系统（Lux / Lumens）、三层 GPU 雪粒子、`AmbientAudioComponent` + `ObjectAudioComponent`。
-- **真实 3D 与音频资产**（GLB、WAV、HDR 按 `androidResources.noCompress` 存储，详细溯源见 `docs/asset-licenses.md`）：
-  - `app/src/main/assets/models/christmas_village.glb`（14,950 三角面）：PICO SGS `Tripo-V3.1` 定制生成，去量化并烘焙暖黄窗光自发光贴图；
-  - `app/src/main/assets/models/christmas_tree.glb`（14,934 三角面）：PICO SGS `Tripo-V3.1` 定制生成，去量化并烘焙圣诞灯串自发光贴图；
-  - `app/src/main/assets/models/globe_pedestal.glb`（12,200 三角面）：PICO SGS `Tripo-V3.1` 定制生成，胡桃木与古铜铭牌 PBR 校准；
-  - `app/src/main/assets/models/Lantern_01.glb`（1.42 MB）：Poly Haven CC0 摄影测量黄铜提灯 + 烛芯暖光核；
-  - `app/src/main/assets/textures/snow_02_{diff,nor_gl,rough}_1k.jpg`：Poly Haven CC0 雪地 PBR 材质；
-  - `app/src/main/assets/textures/frost_dome_360.jpg` 和 `snowflake_crystal.png` 用于穹顶与冰晶粒子。
-  - `app/src/main/assets/env/christmas_studio_1k.hdr`：Poly Haven CC0 圣诞客厅 IBL 环境光；
-  - `app/src/main/assets/audio/{winter_loop,shake_chime,bloom_chord}.wav`：纯 DSP 合成原创 16s 冬日八音盒圆舞曲 + 摇雪铃铛 + 绽放和弦。
-- **官方 3D/SDF 应用图标**：定制圣诞雪球主图 → `tools/build_icon_layers.py` 对称解析分层 → 官方 `pico-cli project icon create` 本地生成全套 `icon_3d_layer_{0,1}.png`、`icon_3d_sdf_{0,1}.png`、`drawables_3d.xml` 与 `ic_spatial_launcher.png`，彻底替换模板默认紫方块图标。
-
----
-
-## 目录结构
-
-| 路径 | 说明 |
+| 文件 | 职责 |
 | --- | --- |
 | `app/src/main/java/.../Main.kt` | `DefaultStage` 入口 |
-| `app/src/main/java/.../content/GlobeExperience.kt` | 四幕 MR 场景、3D 反转穹顶、IBL/物理光照、手势分发与毛玻璃 SpatialUI |
-| `app/src/main/java/.../content/ExperienceState.kt` | 四幕状态机、三套光效主题、4 套纪念铭牌与插值逻辑 |
-| `app/src/main/java/.../content/SpatialAudioController.kt` | 空间环境音与交互音效生命周期管理 |
-| `tools/optimize_tripo_glb.py` | SGS `Tripo-V3.1` GLB 去量化、Y=0 归零、纹理压缩与暖窗自发光烘焙 |
-| `tools/build_icon_layers.py` | 从定制主图提取对称无噪背景/前景层供 `pico-cli project icon create` 使用 |
-| `tools/make_audio.py` | 程序化生成 3 条原创圣诞空间音频 WAV |
-| `tools/package_v3_media.py` | 上个版本的商店物料打包脚本 |
-| `assets/` | 本地商店上传目录，不参与构建。V4 使用模拟器实录和四幕截图 |
-| `docs/asset-licenses.md` | 全量第三方与生成式资产许可与溯源记录 |
-| `docs/rule-compliance.md` | 参赛规则逐条核查与验收状态 |
-| `docs/submit-copy.md` | 表单与社媒发布文案汇总 |
+| `app/src/main/java/.../content/ExperienceState.kt` | 游戏规则、空间拖动状态、失败、双结局、挑战计时与快照 |
+| `app/src/main/java/.../content/GameStore.kt` | 本地持久化与锚点 UUID |
+| `app/src/main/java/.../content/GlobeExperience.kt` | 权限、空间输入、生命周期、事件日志与精简 SpatialUI |
+| `app/src/main/java/.../content/GameScene.kt` | ECS 场景、可交互实体、分级内容、材质、粒子与光照 |
+| `app/src/main/java/.../content/SpatialAudioController.kt` | 冬日循环音轨与空间交互音效 |
+| `app/src/test/java/.../content/SnowGlobeGameTest.kt` | 确定性规则测试 |
+| `app/src/androidTest/java/.../content/GameStoreInstrumentedTest.kt` | 真实 Android 存档测试 |
+| `tools/simulator_e2e.py` | 干净首装、真实空间输入、失败重试、重启恢复、双结局与挑战的模拟器回归 |
+| `tools/permission_fallback_e2e.py` | 拒绝空间数据与眼动权限后的实际玩法回归 |
+| `tools/frame_trace.py` | Guest 应用帧回调采集与长间隔统计，不等同于真机呈现帧率 |
+| `tools/active_play_trace.py` | 排除冷启动和静止等待后，连续完整游玩过程中的帧回调验收 |
 
----
+## 构建与测试
 
-## 构建与模拟器验证
-
-使用 JDK 17 和 Android SDK，在仓库根目录执行以下命令。
+使用 JDK 17 和 Android SDK，在仓库根目录执行：
 
 ```bash
 ./gradlew testDebugUnitTest assembleDebug assembleRelease
 ```
 
-构建生成 Debug 和未签名 Release APK。包名为 `com.hankguo.outsidetheglobe`，versionCode 为 3。测试覆盖多档刷新率、手动推进、落球连续性、中途反向过渡和恢复前台。模拟器验证了四幕、三条音轨与交互。Vibe Lab 发布素材独立于源码，克隆后构建无需商店截图或录屏。
+连接已启动的 PICO Emulator 后执行设备侧存档测试：
+
+```bash
+./gradlew connectedDebugAndroidTest
+```
+
+端到端脚本要求模拟器启动时设置 `AEMU_TEST_SERVER_UI_CONTROL=1`，测试服务端口为 `20178`。脚本会安装当前 Debug APK、切换至 `livingroom_night`，并清空**模拟器内本应用**的数据后从新用户流程开始：
+
+```bash
+python3 tools/simulator_e2e.py
+```
+
+主回归结果、Guest 日志、输入轨迹和分阶段截图写入 `build/e2e/simulator-regression/`。权限降级与帧分析分别写入 `build/e2e/permission-fallback/`、`build/e2e/frame-trace/`。Host 输入完成不等于应用成功，脚本同时等待实体就绪日志、对应的 Guest 游戏事件和崩溃日志。遇到 ANR 立即失败；输入未送达时最多补试一次并保留记录，命中被拒绝不重试。关键截图还须出现对应面板文字。
+
+- 三维玩法使用 PICO Test Server 的 `inject_guest_drag`（`controller_right`）驱动真实 SDK 射线拖动与短按，不以直接调用游戏规则代替操作。当前模拟器的合成手注入未能送达 Guest，不能据此声称真实手部体验已通过。
+- 面板按钮通过 `uiautomator spatial snapshot` 动态定位，并执行实际发布的 `ACTION_CLICK (16)`；三维玩法使用 Guest 控制器指针。面板操作后恢复一次场景输入，后续拖动保持控制器会话。两类操作都必须等待对应的 Guest 游戏事件，Host 完成不代表通过。
+- 冷启动资源加载最多等待 100 秒。超时仍会失败并保留最近 Guest 日志，不能把冷启动空白帧当成可玩状态。
+- 主流程的空间数据授权通过 `pm grant` 准备，并回读系统授权状态核验；这属于 `pm_grant_fixture`，不代表系统授权弹窗通过。`permission_fallback_e2e.py` 单独验证拒绝空间数据后仍能游玩；眼动拒绝使用 `pm revoke`，不冒充弹窗 UI 验收。
+
+```bash
+python3 tools/permission_fallback_e2e.py
+./gradlew connectedDebugAndroidTest lintDebug
+python3 tools/active_play_trace.py
+```
+
+完整实玩通过 `tools/record_gameplay.py` 同步录制模拟器视频与音频，只有玩法脚本成功才会标记为通过：
+
+```bash
+python3 tools/record_gameplay.py record \
+  --name v6-candidate \
+  --timeline build/e2e/simulator-regression/result.json \
+  -- python3 tools/simulator_e2e.py
+python3 tools/make_submission_media.py \
+  build/e2e/gameplay-recordings/v6-candidate --overwrite
+python3 tools/verify_video.py \
+  assets/v6/full-gameplay-original.mp4 \
+  --manifest build/e2e/gameplay-recordings/v6-candidate/recording.json \
+  --output-dir build/e2e/final-video-qc \
+  --require-audio --min-duration 120 --frames 24 --columns 4 \
+  --cell-width 360 --require-marker step:all_flows_passed
+```
+
+`assets/v6/full-gameplay-original.mp4` 保留完整模拟器画面；`full-gameplay.srt` 单独提供中文步骤说明。录制清单、源视频哈希及失败录像保存在 `build/e2e/gameplay-recordings/`。
+
+模拟器用于规则与流程回归。真实手势手感、遮挡、空间音频方向、佩戴舒适度和性能仍须在 PICO 真机上复测。
+
+## 资产
+
+现有雪村、圣诞树、黄铜提灯、雪地 PBR、HDRI、霜花与三条原创合成音轨继续沿用。提灯 GLB 的 buffer 声明长度已与实际 BIN 数据对齐，二进制几何和贴图保持不变。完整来源与许可见 `docs/asset-licenses.md`。
+
+Vibe Lab 展示素材需在游戏化版本验收后重新录制；旧 V4 自动演示图片和视频不代表本版本。

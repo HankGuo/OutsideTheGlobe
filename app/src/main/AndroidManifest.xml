@@ -2,8 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 空间平面感知所需权限（PlaneTrackingManager） -->
+    <!-- 空间平面感知与可选眼动微光；主流程不依赖眼动授权 -->
     <uses-permission android:name="com.picovr.permission.SPATIAL_DATA" />
+    <uses-permission android:name="com.picovr.permission.EYE_TRACKING" />
 
     <application
         android:name=".platform.SpatialApplication"
