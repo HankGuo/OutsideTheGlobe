@@ -103,3 +103,11 @@ python3 tools/verify_video.py \
 现有雪村、圣诞树、黄铜提灯、雪地 PBR、HDRI、霜花与三条原创合成音轨继续沿用。提灯 GLB 的 buffer 声明长度已与实际 BIN 数据对齐，二进制几何和贴图保持不变。完整来源与许可见 `docs/asset-licenses.md`。
 
 Vibe Lab 展示素材需在游戏化版本验收后重新录制；旧 V4 自动演示图片和视频不代表本版本。
+
+
+---
+
+## Author & Links
+
+- **HANK**（五花肉 / 算力白肉）· Chengdu AI & FDE practitioner · [aichi.food](https://aichi.food/)
+- **RAYDA-TECH · 睿达技术 · 成都** · [rayda-tech.com](https://rayda-tech.com/)
