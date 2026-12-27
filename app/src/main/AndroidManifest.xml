@@ -2,8 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 空间平面感知与可选眼动微光；主流程不依赖眼动授权 -->
+    <!-- 空间平面感知、裸手直抓追踪与可选眼动发现；拒绝任一权限仍可完整游玩 -->
     <uses-permission android:name="com.picovr.permission.SPATIAL_DATA" />
+    <uses-permission android:name="com.picovr.permission.HAND_TRACKING" />
     <uses-permission android:name="com.picovr.permission.EYE_TRACKING" />
 
     <application

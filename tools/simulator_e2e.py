@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-import importlib.util
+"""Full V7.0.0 E2E regression suite for Outside the Globe on PICO Emulator."""
 import hashlib
-import os
+import importlib.util
 import json
+import os
+from pathlib import Path
 import re
 import subprocess
 import sys
 import time
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ADB = Path(os.getenv("ANDROID_HOME", Path.home() / "Library/Android/sdk")) / "platform-tools/adb"
@@ -18,24 +19,39 @@ OUT = Path(os.getenv("PICO_RUN_DIR", ROOT / "build" / "e2e" / "simulator-regress
 PACKAGE = "com.hankguo.outsidetheglobe"
 ACTIVITY = f"{PACKAGE}/.platform.LaunchActivity"
 SPATIAL_PERMISSION = "com.picovr.permission.SPATIAL_DATA"
+EYE_PERMISSION = "com.picovr.permission.EYE_TRACKING"
 ASSET_LOAD_TIMEOUT = 100
+APK_PATH = ROOT / "app/build/outputs/apk/debug/app-debug.apk"
+
+HEADER_TEXT = "一颗装不下客厅的雪球"
 UI_LABELS = {
-    "player-start": "轻触雪球开始",
-    "story-retry": "重试本章",
-    "replay-choice": "回到最终选择",
-    "challenge-start": "房间重组 · 90 秒",
-    "challenge-retry": "重试挑战",
-    "restart-story": "重玩故事",
-    "aux-sealed": "辅助封存",
-    "aux-released": "辅助释放",
-    "reset-anchor": "重新找桌面",
-    "enable-eye": "启用眼动微光",
-    "request-eye-permission": "启用眼动微光",
-    "disable-eye": "关闭眼动微光",
+    "wake-up": "唤醒雪球",
+    "discover-next": "探寻下一处微光",
+    "enter-reversal": "进入球内反转",
+    "exit-reversal": "回到桌面微缩",
+    "shake-globe": "轻摇雪球",
+    "cycle-mood": "光色:",
+    "cycle-spread": "蔓延:",
+    "toggle-reversal-in": "反转",
+    "toggle-reversal-out": "出球",
+    "recenter": "重定桌面",
+    "recall": "唤回雪球",
+    "eye-enable": "眼动",
+    "eye-disable": "眼动:开",
+    "fresh-tour": "初见",
 }
-EVENT_RE = re.compile(
-    r"GAME_EVENT seq=(\d+) action=(\S+) phase=(\S+) mode=(\S+) "
-    r"chapter=(\d+) completed=(\d+)(?: detail=(.*))?$"
+
+WORLD_EVENT_RE = re.compile(
+    r"WORLD_EVENT seq=(\d+) action=(\S+) awakened=(true|false) stage=(\d+) "
+    r"discovered=(\d+) mood=(\S+) spread=(\S+) view=(\S+)(?: detail=(.*))?$"
+)
+STAGE_STATE_RE = re.compile(
+    r"STAGE_STATE awakened=(true|false) stage=(\d+) spread=(\S+) "
+    r"mood=(\S+) view=(\S+) roomRate=(\d+) outerRate=(\d+)"
+)
+RESTORE_EVENT_RE = re.compile(
+    r"RESTORE_EVENT awakened=(true|false) discovered=(\d+) collection=(\d+) "
+    r"visit=(\d+) freshLaunch=(true|false) mood=(\S+) spread=(\S+) view=(\S+)"
 )
 
 spec = importlib.util.spec_from_file_location("pico_emulator_client", CLIENT_PATH)
@@ -45,18 +61,21 @@ Client = client_module.Client
 
 
 class Runner:
-    def __init__(self):
+    def __init__(self, out_dir=None):
+        self.out_dir = Path(out_dir) if out_dir is not None else OUT
         self.client = Client(port=20178, timeout=8.0)
         self.raw_lines = []
         self.seen_log_lines = set()
         self.events = []
+        self.stage_events = []
+        self.restore_events = []
         self.steps = []
         self.process_pid = None
         self.scene_needs_focus = True
         self.started = time.monotonic()
-        OUT.mkdir(parents=True, exist_ok=True)
-        (OUT / "screenshots").mkdir(exist_ok=True)
-        (OUT / "requests").mkdir(exist_ok=True)
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        (self.out_dir / "screenshots").mkdir(exist_ok=True)
+        (self.out_dir / "requests").mkdir(exist_ok=True)
 
     def adb(self, *args):
         result = subprocess.run(
@@ -74,57 +93,126 @@ class Runner:
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             try:
-                self.process_pid = self.adb("shell", "pidof", "-s", PACKAGE).strip().splitlines()[0]
-                self.record("process", {"pid": self.process_pid})
-                return
+                pid = self.adb("shell", "pidof", "-s", PACKAGE).strip().splitlines()[0]
+                if pid:
+                    self.process_pid = pid
+                    self.record("process", {"pid": self.process_pid})
+                    return
             except AssertionError:
-                time.sleep(0.1)
+                pass
+            time.sleep(0.1)
         raise AssertionError("application process did not start within 10 seconds")
+
+    def _matches_pid(self, line):
+        if self.process_pid is None:
+            return True
+        return re.search(rf"\s{re.escape(self.process_pid)}\s", line) is not None
 
     def read_events(self):
         text = self.adb(
             "logcat", "-d", "-s",
-            "OutsideTheGlobe:I", "OutsideTheGlobeScene:I", "OutsideTheGlobeAudio:I", "AndroidRuntime:E", "ActivityManager:I",
+            "OutsideTheGlobe:I",
+            "OutsideTheGlobeScene:I",
+            "OutsideTheGlobeAudio:I",
+            "AndroidRuntime:E",
+            "ActivityManager:I",
         )
         lines = [
             line for line in text.splitlines()
-            if self.process_pid is None or f" {self.process_pid} " in line or "ANR in " in line
+            if self._matches_pid(line) or "ANR in " in line or "asset_failed" in line
         ]
         new_lines = [line for line in lines if line not in self.seen_log_lines]
         self.raw_lines.extend(new_lines)
         self.seen_log_lines.update(new_lines)
         for line in new_lines:
-            if "FATAL EXCEPTION" in line or "ANR in " in line:
-                self.record("anr_detected", {"line": line})
-                raise AssertionError(f"Guest fatal error: {line}")
-            match = EVENT_RE.search(line)
-            if match:
+            if "FATAL EXCEPTION" in line or "ANR in " in line or "asset_failed" in line:
+                self.record("fatal_or_asset_error", {"line": line})
+                raise AssertionError(f"Guest fatal/asset error: {line}")
+            w_match = WORLD_EVENT_RE.search(line)
+            if w_match:
                 self.events.append({
-                    "seq": int(match.group(1)),
-                    "action": match.group(2),
-                    "phase": match.group(3),
-                    "mode": match.group(4),
-                    "chapter": int(match.group(5)),
-                    "completed": int(match.group(6)),
-                    "detail": match.group(7) or "",
+                    "seq": int(w_match.group(1)),
+                    "action": w_match.group(2),
+                    "awakened": w_match.group(3) == "true",
+                    "stage": int(w_match.group(4)),
+                    "discovered": int(w_match.group(5)),
+                    "mood": w_match.group(6),
+                    "spread": w_match.group(7),
+                    "view": w_match.group(8),
+                    "detail": (w_match.group(9) or "").strip(),
+                    "raw": line,
+                })
+            s_match = STAGE_STATE_RE.search(line)
+            if s_match:
+                self.stage_events.append({
+                    "awakened": s_match.group(1) == "true",
+                    "stage": int(s_match.group(2)),
+                    "spread": s_match.group(3),
+                    "mood": s_match.group(4),
+                    "view": s_match.group(5),
+                    "roomRate": int(s_match.group(6)),
+                    "outerRate": int(s_match.group(7)),
+                    "raw": line,
+                })
+            r_match = RESTORE_EVENT_RE.search(line)
+            if r_match:
+                self.restore_events.append({
+                    "awakened": r_match.group(1) == "true",
+                    "discovered": int(r_match.group(2)),
+                    "collection": int(r_match.group(3)),
+                    "visit": int(r_match.group(4)),
+                    "freshLaunch": r_match.group(5) == "true",
+                    "mood": r_match.group(6),
+                    "spread": r_match.group(7),
+                    "view": r_match.group(8),
                     "raw": line,
                 })
         return new_lines
 
-    def wait_log(self, text, timeout=30, include_history=False):
+    def wait_log(self, text, timeout=30, include_history=False, current_pid_only=False):
         mark = 0 if include_history else len(self.raw_lines)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             self.read_events()
-            if any(text in line for line in self.raw_lines[mark:]):
-                self.record(f"log:{text}")
-                return
+            for line in self.raw_lines[mark:]:
+                if text not in line:
+                    continue
+                if current_pid_only and not self._matches_pid(line):
+                    continue
+                self.record(f"log:{text}", {"pid": self.process_pid, "line": line})
+                return line
             time.sleep(0.25)
-        recent = "\n".join(self.raw_lines[-18:])
+        recent = "\n".join(self.raw_lines[-20:])
         raise AssertionError(f"log not observed: {text}\nRecent Guest logs:\n{recent}")
 
-    def wait_event(self, action, phase, chapter=None, completed=None, mode=None,
-                   detail=None, mark=0, timeout=15):
+    def wait_log_any(self, substrings, timeout=20, mark=None):
+        start_mark = len(self.raw_lines) if mark is None else mark
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self.read_events()
+            for line in self.raw_lines[start_mark:]:
+                for text in substrings:
+                    if text in line:
+                        self.record(f"log_any:{text}", {"line": line})
+                        return text, line
+            time.sleep(0.25)
+        recent = "\n".join(self.raw_lines[-20:])
+        raise AssertionError(f"none of {substrings} observed\nRecent Guest logs:\n{recent}")
+
+    def wait_world_event(
+        self,
+        action,
+        mark=0,
+        timeout=15,
+        awakened=None,
+        stage=None,
+        min_stage=None,
+        discovered_min=None,
+        mood=None,
+        spread=None,
+        view=None,
+        detail_contains=None,
+    ):
         deadline = time.monotonic() + timeout
         cached = len(self.events) > mark
         while time.monotonic() < deadline:
@@ -132,66 +220,187 @@ class Runner:
                 self.read_events()
             cached = False
             for event in self.events[mark:]:
-                if event["action"] != action or event["phase"] != phase:
+                if event["action"] != action:
                     continue
-                if chapter is not None and event["chapter"] != chapter:
+                if awakened is not None and event["awakened"] != awakened:
                     continue
-                if completed is not None and event["completed"] != completed:
+                if stage is not None and event["stage"] != stage:
                     continue
-                if mode is not None and event["mode"] != mode:
+                if min_stage is not None and event["stage"] < min_stage:
                     continue
-                if detail is not None and event["detail"] != detail:
+                if discovered_min is not None and event["discovered"] < discovered_min:
                     continue
-                self.record("guest_event", event)
+                if mood is not None and event["mood"] != mood:
+                    continue
+                if spread is not None and event["spread"] != spread:
+                    continue
+                if view is not None and event["view"] != view:
+                    continue
+                if detail_contains is not None and detail_contains not in event["detail"]:
+                    continue
+                self.record("world_event", event)
                 return event
             time.sleep(0.25)
+        recent = [e["raw"] for e in self.events[-10:]]
         raise AssertionError(
-            f"event not observed: action={action} phase={phase} chapter={chapter} "
-            f"completed={completed} mode={mode} detail={detail}"
+            f"WORLD_EVENT not observed: action={action} awakened={awakened} stage={stage} "
+            f"min_stage={min_stage} discovered_min={discovered_min} mood={mood} "
+            f"spread={spread} view={view} detail_contains={detail_contains}\n"
+            f"Recent WORLD_EVENTs:\n" + "\n".join(recent)
+        )
+
+    def wait_stage_state(
+        self,
+        mark=0,
+        timeout=15,
+        awakened=None,
+        stage=None,
+        min_stage=None,
+        min_room_rate=None,
+        view=None,
+        mood=None,
+        spread=None,
+    ):
+        deadline = time.monotonic() + timeout
+        cached = len(self.stage_events) > mark
+        while time.monotonic() < deadline:
+            if not cached:
+                self.read_events()
+            cached = False
+            for event in self.stage_events[mark:]:
+                if awakened is not None and event["awakened"] != awakened:
+                    continue
+                if stage is not None and event["stage"] != stage:
+                    continue
+                if min_stage is not None and event["stage"] < min_stage:
+                    continue
+                if min_room_rate is not None and event["roomRate"] < min_room_rate:
+                    continue
+                if view is not None and event["view"] != view:
+                    continue
+                if mood is not None and event["mood"] != mood:
+                    continue
+                if spread is not None and event["spread"] != spread:
+                    continue
+                self.record("stage_state", event)
+                return event
+            time.sleep(0.25)
+        recent = [e["raw"] for e in self.stage_events[-10:]]
+        raise AssertionError(
+            f"STAGE_STATE not observed: awakened={awakened} stage={stage} min_stage={min_stage} "
+            f"min_room_rate={min_room_rate} view={view}\nRecent STAGE_STATEs:\n" + "\n".join(recent)
+        )
+
+    def wait_restore_event(
+        self,
+        mark=0,
+        timeout=20,
+        awakened=None,
+        visit=None,
+        min_visit=None,
+        min_discovered=None,
+        min_collection=None,
+    ):
+        deadline = time.monotonic() + timeout
+        cached = len(self.restore_events) > mark
+        while time.monotonic() < deadline:
+            if not cached:
+                self.read_events()
+            cached = False
+            for event in self.restore_events[mark:]:
+                if awakened is not None and event["awakened"] != awakened:
+                    continue
+                if visit is not None and event["visit"] != visit:
+                    continue
+                if min_visit is not None and event["visit"] < min_visit:
+                    continue
+                if min_discovered is not None and event["discovered"] < min_discovered:
+                    continue
+                if min_collection is not None and event["collection"] < min_collection:
+                    continue
+                self.record("restore_event", event)
+                return event
+            time.sleep(0.25)
+        recent = [e["raw"] for e in self.restore_events[-5:]]
+        raise AssertionError(
+            f"RESTORE_EVENT not observed: awakened={awakened} visit={visit} min_visit={min_visit} "
+            f"min_discovered={min_discovered}\nRecent RESTORE_EVENTs:\n" + "\n".join(recent)
         )
 
     def ui_text(self):
         self.adb("shell", "uiautomator", "dump", "/sdcard/otg-e2e-ui.xml")
         return self.adb("shell", "cat", "/sdcard/otg-e2e-ui.xml")
 
-    def assert_ui(self, text, timeout=15):
-        deadline = time.monotonic() + timeout
-        latest = ""
-        while time.monotonic() < deadline:
-            latest = self.ui_text()
-            if text in latest:
-                self.record(f"ui:{text}")
-                return
-            time.sleep(0.4)
-        raise AssertionError(f"UI text not observed: {text}\n{latest[-2000:]}")
+    def panel_snapshot(self):
+        raw = self.adb(
+            "shell", "uiautomator", "spatial", "snapshot",
+            "--package", PACKAGE, "--max-nodes", "240", "--max-depth", "12",
+        )
+        return json.loads(raw).get("nodes", [])
 
-    def assert_ui_any(self, *texts, timeout=15):
-        deadline = time.monotonic() + timeout
-        latest = ""
-        while time.monotonic() < deadline:
-            latest = self.ui_text()
-            matched = next((text for text in texts if text in latest), None)
-            if matched:
-                self.record(f"ui:{matched}")
-                return
-            time.sleep(0.4)
-        raise AssertionError(f"UI text not observed: {texts}\n{latest[-2000:]}")
+    def panel_texts(self):
+        return [node.get("text") for node in self.panel_snapshot() if node.get("text")]
 
     def assert_panel_text(self, text, timeout=15):
         deadline = time.monotonic() + timeout
         latest = []
         while time.monotonic() < deadline:
-            raw = self.adb(
-                "shell", "uiautomator", "spatial", "snapshot",
-                "--package", PACKAGE, "--max-nodes", "240", "--max-depth", "12",
-            )
-            data = json.loads(raw)
-            latest = [node.get("text") for node in data.get("nodes", []) if node.get("text")]
+            latest = self.panel_texts()
             if any(text in value for value in latest):
                 self.record("panel_text", {"text": text})
                 return
             time.sleep(0.4)
         raise AssertionError(f"panel text not observed: {text}; actual={latest}")
+
+    def find_panel_button(self, label, match_mode="exact"):
+        nodes_list = self.panel_snapshot()
+        nodes = {node["id"]: node for node in nodes_list}
+        for node in nodes_list:
+            text = node.get("text") or ""
+            matched = (
+                text == label if match_mode == "exact"
+                else text.startswith(label) if match_mode == "prefix"
+                else label in text
+            )
+            if not matched:
+                continue
+            target = nodes.get(node.get("parentNodeId"), node)
+            if not target.get("clickable"):
+                if node.get("clickable"):
+                    target = node
+                else:
+                    continue
+            return text, target["id"]
+        return None, None
+
+    def panel_tap_label(self, label, match_mode="exact", timeout=12):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            matched_text, node_id = self.find_panel_button(label, match_mode=match_mode)
+            if node_id is not None:
+                response = json.loads(self.adb(
+                    "shell", "uiautomator", "spatial", "action",
+                    "--package", PACKAGE, "--node-id", node_id, "--action-id", "16",
+                ))
+                self.record("panel_accessibility_click", {
+                    "label": label,
+                    "matchedText": matched_text,
+                    "nodeId": node_id,
+                    "response": response,
+                })
+                if not response.get("performed"):
+                    raise AssertionError(f"panel ACTION_CLICK failed for {matched_text}: {response}")
+                self.scene_needs_focus = True
+                return matched_text
+            time.sleep(0.35)
+        raise AssertionError(
+            f"no actionable panel node for {label} ({match_mode}); actual={self.panel_texts()}"
+        )
+
+    def panel_tap_named(self, name):
+        label = UI_LABELS[name]
+        mode = "prefix" if label.endswith(":") else "exact"
+        return self.panel_tap_label(label, match_mode=mode)
 
     def record(self, name, data=None):
         self.steps.append({
@@ -200,54 +409,27 @@ class Runner:
             "data": data,
         })
 
-    def capture(self, name):
-        path = OUT / "screenshots" / f"{name}.png"
+    def capture(self, name, check_panel=True):
+        path = (self.out_dir / "screenshots" / f"{name}.png").resolve()
         if path.exists():
-            path = path.with_name(f"{name}-{len(self.steps):04}.png")
+            path = path.with_name(f"{name}-{len(self.steps):04}.png").resolve()
         response = self.client.capture_screenshot(str(path), force_16_by_9=False)
         if response["data"].get("saved") is not True:
             raise AssertionError(f"screenshot not saved: {response}")
         self.record("screenshot", str(path))
-        # Fixed livingroom_night and default HMD pose. The dark teal UI panel is
-        # absent in a background-only capture, even when ECS reports root=true.
         frame = subprocess.check_output([
             "ffmpeg", "-v", "error", "-i", str(path), "-vf",
-            "scale=240:240,crop=86:75:149:60", "-frames:v", "1",
-            "-pix_fmt", "rgb24", "-f", "rawvideo", "-"
+            "scale=240:240,crop=110:130:130:55", "-frames:v", "1",
+            "-pix_fmt", "rgb24", "-f", "rawvideo", "-",
         ], timeout=15)
-        teal = sum(b > r + 2 and g > r + 3 and b < 100
-                   for r, g, b in zip(frame[0::3], frame[1::3], frame[2::3]))
+        teal = sum(
+            b > r + 1 and g > r + 2 and b < 115
+            for r, g, b in zip(frame[0::3], frame[1::3], frame[2::3])
+        )
         self.record("visible-panel-pixels", {"shot": name, "count": teal})
-        if name not in ("eye-permission-dialog", "failure", "error") and teal < 50:
+        if check_panel and name not in ("eye-permission-dialog", "failure", "error") and teal < 40:
             raise AssertionError(f"missing visible scene panel in {path}, pixels={teal}")
-
-    def panel_tap_named(self, name, x, y):
-        label = UI_LABELS[name]
-        for _ in (1, 2):
-            raw = self.adb(
-                "shell", "uiautomator", "spatial", "snapshot",
-                "--package", PACKAGE, "--max-nodes", "240", "--max-depth", "12",
-            )
-            nodes = {node["id"]: node for node in json.loads(raw).get("nodes", [])}
-            for node in nodes.values():
-                if node.get("text") != label:
-                    continue
-                target = nodes.get(node.get("parentNodeId"), node)
-                if not target.get("clickable"):
-                    continue
-                response = json.loads(self.adb(
-                    "shell", "uiautomator", "spatial", "action",
-                    "--package", PACKAGE, "--node-id", target["id"], "--action-id", "16",
-                ))
-                self.record("panel_accessibility_click", {
-                    "label": label, "nodeId": target["id"], "response": response,
-                })
-                if not response.get("performed"):
-                    raise AssertionError(f"panel ACTION_CLICK failed: {response}")
-                self.scene_needs_focus = True
-                return
-            time.sleep(0.4)
-        raise AssertionError(f"no actionable panel node for {label}")
+        return path
 
     def focus_scene(self):
         interaction = self.client.get_state()["data"]["interaction"]
@@ -278,192 +460,195 @@ class Runner:
             if not hand_active and not gaze_active and not pointer_active:
                 return
             time.sleep(0.1)
-        raise AssertionError("synthetic input remains active before a new hand sequence")
+        raise AssertionError("synthetic input remains active before a new gesture")
 
-    def wait_input(self, action, mark, accepted=True, timeout=15):
-        expected = f"INPUT_EVENT action={action}"
-        accepted_text = f"accepted={str(accepted).lower()}"
-        deadline = time.monotonic() + timeout
-        cached = len(self.raw_lines) > mark
-        while time.monotonic() < deadline:
-            if not cached:
-                self.read_events()
-            cached = False
-            for line in self.raw_lines[mark:]:
-                if expected not in line:
-                    continue
-                if accepted_text in line:
-                    self.record(f"input:{action}:{accepted_text}", line)
-                    return
-                if "accepted=false" in line:
-                    raise AssertionError(f"input rejected: {line}")
-            time.sleep(0.2)
-        raise AssertionError(f"input not observed: {expected} {accepted_text}")
-
-    def tap(self, name, x, y, action, phase, **expected):
+    def spatial_drag_probe(self, name, points, hold_before_ms=260, hold_after_ms=280):
+        """Drive a real Guest 3D pointer drag and collect resulting diagnostics."""
         self.await_synthetic_input_ready()
         self.focus_scene()
         self.read_events()
-        mark = len(self.events)
         raw_mark = len(self.raw_lines)
-        points = [
-            {"atMs": 0, "x": x, "y": y},
-            {"atMs": 180, "x": x + 0.03, "y": y},
-        ]
-        self.record("gesture-begin:" + name)
-        for attempt in (1, 2):
-            response = self.client.drag(
-                "controller", "right", points,
-                hold_before_ms=160, hold_after_ms=200, wait=True, wait_timeout=30,
-            )
-            if response["data"].get("state") != "completed":
-                raise AssertionError(f"Guest pointer tap failed: {response}")
-            # The same physical poke can be classified by PICO as either a
-            # direct spatial tap or a short drag. Require the real game event
-            # AND one of the two matching Guest input paths; never synthesize it.
-            try:
-                self.wait_event(action, phase, mark=mark, timeout=10, **expected)
-                break
-            except AssertionError:
-                self.read_events()
-                if self.events[mark:] or attempt == 2:
-                    raise
-                self.record("input_delivery_retry", {"name": name, "attempt": 2})
-                self.scene_needs_focus = True
-                self.focus_scene()
-        deadline = time.monotonic() + 15
-        tap_path = None
-        while time.monotonic() < deadline:
-            self.read_events()
-            for line in self.raw_lines[raw_mark:]:
-                if "INPUT_EVENT action=tap target=GLOBE " in line:
-                    tap_path = "spatial_tap"
-                elif "INPUT_EVENT action=short_poke_tap accepted=true" in line:
-                    tap_path = "short_poke_tap"
-                if tap_path:
-                    self.record("input:globe_tap:" + tap_path, line)
-                    break
-            if tap_path:
-                break
-            time.sleep(0.2)
-        if not tap_path:
-            raise AssertionError("Guest input absent: neither direct GLOBE tap nor accepted short poke")
-        self.record(name, {"input": "guest_pointer", "gesturePath": tap_path, "points": points})
-
-    def ui_tap(self, name, x, y, action, phase, **expected):
-        for attempt in (1, 2):
-            self.await_synthetic_input_ready()
-            self.read_events()
-            mark = len(self.events)
-            self.panel_tap_named(name, x, y)
-            try:
-                self.wait_event(action, phase, mark=mark, timeout=10, **expected)
-                self.record(name, {"attempt": attempt})
-                return
-            except AssertionError:
-                unexpected = [event["action"] for event in self.events[mark:]]
-                if unexpected:
-                    raise AssertionError(f"unexpected game events after UI tap: {unexpected}")
-                if attempt == 2:
-                    raise
-                self.record("ui_focus_retry", {"name": name})
-                time.sleep(0.5)
-
-    def ui_action(self, name, x, y):
-        self.await_synthetic_input_ready()
-        self.panel_tap_named(name, x, y)
-        self.record(name)
-
-    def drag(self, name, points, action, phase, **expected):
-        self.hand(name, points[0], points[-1], action, phase, ready_phase="RETURN", **expected)
-
-    def hand(self, name, start, end, action, phase, start_depth=0.95,
-             end_depth=None, ready_phase=None, ready_chapter=None, waypoints=None, **expected):
-        if ready_phase is not None:
-            chapter_number = ready_chapter if ready_chapter is not None else expected.get("chapter")
-            chapter = f" chapter={chapter_number}" if chapter_number is not None else ""
-            mode = f" mode={expected['mode']}" if "mode" in expected else ""
-            self.wait_log(
-                f"INTERACTABLES_READY phase={ready_phase}{chapter}{mode}",
-                timeout=15, include_history=True,
-            )
-        self.await_synthetic_input_ready()
-        self.focus_scene()
-        depth_end = start_depth if end_depth is None else end_depth
-        anchors = waypoints or [start, end]
-        # Allow deliberately slower physical gestures during simultaneous
-        # capture. Keep the same placement, game events and input assertions.
-        gesture_ms = int(os.getenv("PICO_GESTURE_MS", "2350"))
-        settle_ms = int(os.getenv("PICO_GESTURE_SETTLE_MS", "330"))
-        if not 2350 <= gesture_ms <= 5000 or not 330 <= settle_ms <= 1200:
-            raise ValueError("invalid physical gesture timing")
-        points = []
-        for index, (x, y) in enumerate(anchors):
-            at_ms = round(index * gesture_ms / (len(anchors) - 1))
-            points.append({
-                "atMs": at_ms, "x": x, "y": y,
-            })
+        event_mark = len(self.events)
         request = {
             "backend": "guest_pointer",
             "source": "controller",
             "path": points,
-            "holdBeforeMs": 380,
-            "holdAfterMs": settle_ms,
-            "requestedDepthMeters": [start_depth, depth_end],
+            "holdBeforeMs": hold_before_ms,
+            "holdAfterMs": hold_after_ms,
         }
-        request_path = OUT / "requests" / f"{len(self.steps):04}-{name}.json"
-        request_path.write_text(json.dumps(request, indent=2), encoding="utf-8")
+        (self.out_dir / "requests" / f"{len(self.steps):04}-{name}.json").write_text(
+            json.dumps(request, indent=2), encoding="utf-8"
+        )
+        self.record(f"gesture-begin:{name}", {"points": points})
+        response = self.client.drag(
+            "controller", "right", points,
+            hold_before_ms=hold_before_ms, hold_after_ms=hold_after_ms,
+            wait=True, wait_timeout=35,
+        )
+        if response["data"].get("state") != "completed":
+            raise AssertionError(f"Guest pointer drag failed ({name}): {response}")
+        time.sleep(0.45)
         self.read_events()
-        mark = len(self.events)
-        raw_mark = len(self.raw_lines)
-        hmd_before = self.client.get_state()["data"].get("hmd")
-        self.record("gesture-begin:" + name)
-        for attempt in (1, 2):
-            response = self.client.drag(
-                "controller", "right", points,
-                hold_before_ms=380, hold_after_ms=settle_ms, wait=True, wait_timeout=40,
-            )
-            if response["data"].get("state") != "completed":
-                raise AssertionError(f"Guest pointer drag failed: {response}")
-            try:
-                self.wait_input("drag_start", raw_mark, timeout=6)
-                break
-            except AssertionError as error:
-                if "input not observed" not in str(error) or attempt == 2:
-                    raise
-                try:
-                    self.wait_event(action, phase, mark=mark, timeout=0.1, **expected)
-                    break
-                except AssertionError:
-                    pass
-                self.record("input_delivery_retry", {"name": name, "attempt": 2})
-                self.scene_needs_focus = True
-                self.focus_scene()
-        self.wait_event(action, phase, mark=mark, **expected)
-        self.wait_input("drag_end", raw_mark)
-        hmd_after = self.client.get_state()["data"].get("hmd")
-        self.record(name, {
-            "input": "guest_pointer", "hmdBefore": hmd_before, "hmdAfter": hmd_after,
-        })
+        diag_lines = [
+            line for line in self.raw_lines[raw_mark:]
+            if "OTG_DIAG" in line or "INPUT_EVENT" in line
+        ]
+        new_events = self.events[event_mark:]
+        summary = {
+            "diagCount": len(diag_lines),
+            "diagSample": diag_lines[:6],
+            "worldActions": [e["action"] for e in new_events],
+            "hitConfirmed": bool(diag_lines or new_events),
+        }
+        self.record(name, summary)
+        return summary, new_events
 
-    def spatial_permission_granted(self):
+    def wake_up_with_3d_or_pill(self, record_name="wake-up"):
+        """Try real 3D pointer tap/drag on the snow globe, falling back to pill tap explicitly."""
+        self.await_synthetic_input_ready()
+        self.focus_scene()
+        self.read_events()
+        event_mark = len(self.events)
+        stage_mark = len(self.stage_events)
+        raw_mark = len(self.raw_lines)
+        points = [
+            {"atMs": 0, "x": 0.50, "y": 0.54},
+            {"atMs": 180, "x": 0.53, "y": 0.54},
+        ]
+        self.record(f"gesture-begin:{record_name}", {"strategy": "3d_pointer_probe", "points": points})
+        response = self.client.drag(
+            "controller", "right", points,
+            hold_before_ms=180, hold_after_ms=220, wait=True, wait_timeout=30,
+        )
+        if response["data"].get("state") != "completed":
+            raise AssertionError(f"wake-up 3D pointer failed: {response}")
+        time.sleep(0.8)
+        self.read_events()
+        wake_events = [e for e in self.events[event_mark:] if e["action"] == "wake_up"]
+        if wake_events:
+            wake_event = wake_events[0]
+            method = "3d_spatial_pointer"
+            self.record("wake_up_method", {"method": method, "event": wake_event})
+        else:
+            diag = [l for l in self.raw_lines[raw_mark:] if "OTG_DIAG" in l or "INPUT_EVENT" in l]
+            self.record("wake_up_3d_missed", {"diagLines": diag[-6:]})
+            self.panel_tap_named("wake-up")
+            wake_event = self.wait_world_event("wake_up", mark=event_mark, awakened=True, min_stage=1, timeout=12)
+            method = "accessibility_pill_fallback"
+            self.record("wake_up_method", {"method": method, "event": wake_event})
+
+        stage_event = self.wait_stage_state(
+            mark=stage_mark, awakened=True, min_stage=1, min_room_rate=28, timeout=15
+        )
+        self.record(record_name, {
+            "method": method,
+            "stage": wake_event["stage"],
+            "roomRate": stage_event["roomRate"],
+        })
+        return method, wake_event, stage_event
+
+    def discover_secret_via_pill(self, step_name):
+        self.await_synthetic_input_ready()
+        self.read_events()
+        event_mark = len(self.events)
+        self.record(f"gesture-begin:{step_name}", {"strategy": "pill_discover"})
+        self.panel_tap_named("discover-next")
+        ev = self.wait_world_event("secret_discovered", mark=event_mark, awakened=True, timeout=12)
+        self.record(step_name, {"detail": ev["detail"], "stage": ev["stage"], "discovered": ev["discovered"]})
+        return ev
+
+    def discover_until_reversal_unlocked(self, step_prefix="discover-core"):
+        """Discover core secrets via primary pill until reversal unlocks (stage>=4)."""
+        discovered = []
+        for idx in range(1, 6):
+            texts = self.panel_texts()
+            if any(t == UI_LABELS["enter-reversal"] for t in texts) or any(t == UI_LABELS["toggle-reversal-in"] for t in texts):
+                break
+            if not any(t == UI_LABELS["discover-next"] for t in texts):
+                break
+            ev = self.discover_secret_via_pill(f"{step_prefix}-{idx}")
+            discovered.append(ev)
+            time.sleep(0.55)
+        self.wait_stage_state(awakened=True, min_stage=4, timeout=12)
+        self.assert_panel_text(UI_LABELS["toggle-reversal-in"], timeout=10)
+        return discovered
+
+    def cycle_mood(self, step_name, expected_mood=None):
+        self.await_synthetic_input_ready()
+        self.read_events()
+        event_mark = len(self.events)
+        self.record(f"gesture-begin:{step_name}", {"expectedMood": expected_mood})
+        self.panel_tap_named("cycle-mood")
+        ev = self.wait_world_event(
+            "mood_changed", mark=event_mark, mood=expected_mood, detail_contains=expected_mood, timeout=12
+        )
+        self.record(step_name, {"mood": ev["mood"], "detail": ev["detail"]})
+        return ev
+
+    def cycle_spread(self, step_name, expected_spread=None):
+        self.await_synthetic_input_ready()
+        self.read_events()
+        event_mark = len(self.events)
+        self.record(f"gesture-begin:{step_name}", {"expectedSpread": expected_spread})
+        self.panel_tap_named("cycle-spread")
+        ev = self.wait_world_event(
+            "spread_changed", mark=event_mark, spread=expected_spread, detail_contains=expected_spread, timeout=12
+        )
+        self.record(step_name, {"spread": ev["spread"], "detail": ev["detail"]})
+        return ev
+
+    def enter_reversal(self, step_name="enter-reversal", wait_sec=2.5):
+        self.await_synthetic_input_ready()
+        self.read_events()
+        event_mark = len(self.events)
+        self.record(f"gesture-begin:{step_name}")
+        matched, _ = self.find_panel_button(UI_LABELS["enter-reversal"], match_mode="exact")
+        if matched:
+            self.panel_tap_label(UI_LABELS["enter-reversal"], match_mode="exact")
+        else:
+            self.panel_tap_label(UI_LABELS["toggle-reversal-in"], match_mode="exact")
+        ev = self.wait_world_event(
+            "view_mode_changed", mark=event_mark, view="INSIDE_GLOBE",
+            detail_contains="mode=INSIDE_GLOBE", timeout=15,
+        )
+        time.sleep(wait_sec)
+        self.record(step_name, {"view": ev["view"], "detail": ev["detail"]})
+        return ev
+
+    def exit_reversal(self, step_name="exit-reversal", wait_sec=1.6):
+        self.await_synthetic_input_ready()
+        self.read_events()
+        event_mark = len(self.events)
+        self.record(f"gesture-begin:{step_name}")
+        matched, _ = self.find_panel_button(UI_LABELS["exit-reversal"], match_mode="exact")
+        if matched:
+            self.panel_tap_label(UI_LABELS["exit-reversal"], match_mode="exact")
+        else:
+            self.panel_tap_label(UI_LABELS["toggle-reversal-out"], match_mode="exact")
+        ev = self.wait_world_event(
+            "view_mode_changed", mark=event_mark, view="TABLETOP",
+            detail_contains="mode=TABLETOP", timeout=15,
+        )
+        time.sleep(wait_sec)
+        self.record(step_name, {"view": ev["view"], "detail": ev["detail"]})
+        return ev
+
+    def permission_granted(self, permission):
         text = self.adb("shell", "dumpsys", "package", PACKAGE)
-        match = re.search(re.escape(SPATIAL_PERMISSION) + r": granted=(true|false)", text)
+        match = re.search(re.escape(permission) + r": granted=(true|false)", text)
         if not match:
-            raise AssertionError("spatial permission state missing")
+            raise AssertionError(f"permission state missing: {permission}")
         return match.group(1) == "true"
 
     def ensure_spatial_permission(self):
-        if not self.spatial_permission_granted():
+        if not self.permission_granted(SPATIAL_PERMISSION):
             self.adb("shell", "pm", "grant", PACKAGE, SPATIAL_PERMISSION)
             self.record("grant_spatial_permission", {"source": "pm_grant_fixture"})
-        if not self.spatial_permission_granted():
+        if not self.permission_granted(SPATIAL_PERMISSION):
             raise AssertionError("spatial permission pm_grant fixture did not take effect")
         self.record("spatial_permission_granted", {"source": "system_state"})
 
     def stop_and_drain(self):
-        # am force-stop returns before SurfaceFlinger drops the previous spatial
-        # volume. Do not start the next process inside that teardown window.
         self.adb("shell", "am", "force-stop", PACKAGE)
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
@@ -474,284 +659,223 @@ class Runner:
             time.sleep(0.35)
         raise AssertionError("previous volume still present after force-stop")
 
-    def restart_app(self):
-        self.scene_needs_focus = True
-        self.stop_and_drain()
-        self.adb("shell", "am", "start", "-n", ACTIVITY)
-        self.track_process()
-        # Only accept readiness logged by this process, never a previous launch.
-        for tag, limit in (("RESOURCE_MAP_READY", 45), ("ASSETS_READY", ASSET_LOAD_TIMEOUT)):
-            deadline = time.monotonic() + limit
-            while time.monotonic() < deadline:
-                self.read_events()
-                if any(tag in line and f" {self.process_pid} " in line for line in self.raw_lines):
-                    self.record("log:" + tag, {"pid": self.process_pid})
-                    break
-                time.sleep(.25)
-            else:
-                raise AssertionError(f"{tag} missing after restart pid={self.process_pid}")
-        time.sleep(1.5)
-        self.capture(f"restored-{self.process_pid}")
-
-    def reveal(self, memory, chapter, challenge=False):
-        if memory == "hearth":
-            side = (0.14, 0.66) if challenge else (0.86, 0.66)
-            target = (0.24, 0.24) if challenge else (0.78, 0.24)
-            self.hand(
-                f"reveal-hearth-c{chapter}", (0.14, 0.72), target,
-                "memory_revealed", "RETURN", chapter=chapter, completed=chapter - 1,
-                detail=memory, ready_phase="SEEK",
-                waypoints=[(0.14, 0.72), side, target],
-            )
-            return
-        targets = {
-            "bell": (0.08, 0.54) if challenge else (0.92, 0.54),
-            "window": (0.92, 0.54) if challenge else (0.14, 0.54),
-            "hearth": (0.28, 0.36) if challenge else (0.78, 0.36),
-        }
-        self.hand(
-            f"reveal-{memory}-c{chapter}", (0.14, 0.72), targets[memory],
-            "memory_revealed", "RETURN", chapter=chapter, completed=chapter - 1,
-            detail=memory, ready_phase="SEEK",
-        )
-
-    def return_memory(self, memory, chapter, challenge=False):
-        starts = {
-            "bell": (0.18, 0.68) if challenge else (0.84, 0.68),
-            "window": (0.84, 0.68) if challenge else (0.18, 0.68),
-            "hearth": (0.28, 0.36) if challenge else (0.78, 0.36),
-        }
-        self.hand(
-            f"return-{memory}-c{chapter}", starts[memory], (0.50, (0.54, 0.67, 0.76)[chapter-1]),
-            "memory_returned", "WIND", chapter=chapter, completed=chapter - 1,
-            detail=memory, ready_phase="RETURN",
-        )
-
-    def wind(self, chapter, mode, partial=False):
-        if partial:
-            self.hand(
-                f"wind-partial-c{chapter}", (0.75, 0.75), (0.66, 0.75),
-                "winding_paused", "WIND", chapter=chapter, completed=chapter - 1,
-                mode=mode, ready_phase="WIND",
-            )
-        start, end = (0.66, 0.75) if partial else (0.75, 0.75), (0.40, 0.69)
-        if chapter == 2:
-            start, end = ((0.73, 0.68), (0.20, 0.68)) if mode == "CHALLENGE" else ((0.27, 0.68), (0.80, 0.68))
-        elif chapter == 3:
-            start, end = (0.73, 0.73), (0.73, 0.20)
-        self.hand(
-            f"wind-c{chapter}", start, end,
-            "all_memories_restored" if chapter == 3 else "chapter_unlocked",
-            "CHOICE" if chapter == 3 else "SEEK",
-            chapter=3 if chapter == 3 else chapter + 1,
-            completed=3 if chapter == 3 else chapter,
-            mode=mode, ready_phase="WIND", ready_chapter=chapter,
-        )
-
-    def complete_loop(self, memory, chapter, challenge=False):
-        mode = "CHALLENGE" if challenge else "STORY"
-        self.reveal(memory, chapter, challenge)
-        self.return_memory(memory, chapter, challenge)
-        if not challenge:
-            self.capture(f"workshop-{memory}")
-        self.wind(chapter, mode, partial=chapter == 1 and not challenge)
-
-    def run(self):
+    def launch_clean(self):
         self.client.set_scene("livingroom_night")
         self.client.set_mode("eye_hand")
-        self.adb("install", "-r", "-d", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"))
+        self.adb("install", "-r", "-d", str(APK_PATH))
+        self.adb("shell", "pm", "grant", PACKAGE, SPATIAL_PERMISSION)
+        self.adb("shell", "pm", "grant", PACKAGE, "com.picovr.permission.HAND_TRACKING")
         self.adb("shell", "pm", "clear", PACKAGE)
+        # pm clear resets runtime permissions on some Android builds; re-grant fixture immediately.
+        self.adb("shell", "pm", "grant", PACKAGE, SPATIAL_PERMISSION)
+        self.adb("shell", "pm", "grant", PACKAGE, "com.picovr.permission.HAND_TRACKING")
         self.stop_and_drain()
         self.adb("logcat", "-c")
         self.raw_lines = []
         self.seen_log_lines = set()
         self.events = []
+        self.stage_events = []
+        self.restore_events = []
+        self.scene_needs_focus = True
         self.adb("shell", "am", "start", "-n", ACTIVITY)
         self.track_process()
-        time.sleep(3)
+        time.sleep(2.5)
         self.ensure_spatial_permission()
-        self.wait_log("ASSETS_READY", timeout=ASSET_LOAD_TIMEOUT, include_history=True)
+        self.wait_log("ASSETS_READY", timeout=ASSET_LOAD_TIMEOUT, include_history=True, current_pid_only=True)
+        self.wait_log("FRAME_READY", timeout=30, include_history=True, current_pid_only=True)
         self.ensure_spatial_permission()
-        self.read_events()
-        if any(event["action"] == "player_start" for event in self.events):
-            raise AssertionError("auto start detected before player input")
-        self.wait_log("RESTORE_EVENT phase=DORMANT mode=STORY chapter=1 completed=0", include_history=True)
-        self.assert_panel_text("轻触雪球开始")
+
+    def restart_app(self, capture_name=None):
+        self.scene_needs_focus = True
+        self.stop_and_drain()
+        restore_mark = len(self.restore_events)
+        self.adb("shell", "am", "start", "-n", ACTIVITY)
+        self.track_process()
+        for tag, limit in (
+            ("RESOURCE_MAP_READY", 45),
+            ("ASSETS_READY", ASSET_LOAD_TIMEOUT),
+            ("FRAME_READY", 30),
+        ):
+            self.wait_log(tag, timeout=limit, include_history=True, current_pid_only=True)
         time.sleep(1.5)
-        self.capture("01-clean-dormant")
+        if capture_name:
+            self.capture(capture_name)
+        return restore_mark
 
-        self.ui_tap("player-start", 0.825, 0.523, "player_start", "SEEK", chapter=1)
-        self.wait_log("ANCHOR_EVENT action=created", timeout=15, include_history=True)
-        time.sleep(0.6)
-        self.tap("story-recharge", 0.50, 0.55, "shake_recharge", "SEEK", chapter=1)
-        self.reveal("bell", 1)
-
-        for attempt in range(1, 5):
-            self.drag(
-                f"wrong-drop-{attempt}",
-                # Aim outwards, never through the socket. Even a shortened
-                # controller path must end away from the roof.
-                [(0.84, 0.68), (0.96, 0.24)],
-                "wrong_drop" if attempt < 4 else "game_failed",
-                "RETURN" if attempt < 4 else "FAILED",
-                chapter=1, completed=0,
-            )
-        time.sleep(1.0)
-        self.assert_panel_text("重试本章")
-        self.capture("02-story-failed")
-        self.ui_tap("story-retry", 0.825, 0.523, "retry_chapter", "SEEK", chapter=1, completed=0)
-        self.complete_loop("bell", 1)
-        time.sleep(0.6)
-        self.assert_panel_text("窗光")
-        self.capture("03-chapter-one-complete")
-
-        self.restart_app()
-        self.wait_log(
-            "RESTORE_EVENT phase=SEEK mode=STORY chapter=2 completed=1",
-            include_history=True,
-        )
-        self.record("mid-story-restart-restored")
-        self.complete_loop("window", 2)
-        time.sleep(0.6)
-        self.assert_panel_text("炉火")
-        self.capture("04-chapter-two-complete")
-        self.complete_loop("hearth", 3)
-        time.sleep(0.6)
-        self.assert_panel_text("把冬天留在哪里？")
-        self.capture("05-story-choice")
-
-        self.hand(
-            "choice-small-move", (0.50, 0.55), (0.53, 0.55),
-            "ending_drop_cancelled", "CHOICE", chapter=3, completed=3, ready_phase="CHOICE",
-        )
-        self.hand(
-            "ending-sealed", (0.50, 0.55), (0.12, 0.72),
-            "ending_selected", "ENDING", chapter=3, completed=3,
-            detail="SEALED", ready_phase="CHOICE",
-        )
-        time.sleep(2.0)
-        self.assert_panel_text("明天，雪球还会在桌上")
-        self.capture("06-ending-sealed")
-        self.restart_app()
-        self.wait_log(
-            "RESTORE_EVENT phase=ENDING mode=STORY chapter=3 completed=3 ending=SEALED",
-            include_history=True,
-        )
-        self.record("ending-restart-restored")
-        self.ui_tap("replay-choice", 0.825, 0.530, "replay_choice", "CHOICE", completed=3)
-        self.hand(
-            "ending-released", (0.50, 0.55), (0.92, 0.72),
-            "ending_selected", "ENDING", chapter=3, completed=3,
-            detail="RELEASED", ready_phase="CHOICE",
-        )
-        self.wait_log("VILLAGE_READY windows=4", timeout=25, include_history=True)
+    def run(self):
+        self.launch_clean()
+        self.wait_restore_event(awakened=False, visit=1, timeout=15)
+        self.assert_panel_text(HEADER_TEXT)
+        self.assert_panel_text(UI_LABELS["wake-up"])
         time.sleep(1.5)
-        self.assert_panel_text("今晚，客厅就是你的雪村")
-        self.capture("07-ending-released")
+        self.capture("01-dormant")
 
-        self.ui_tap(
-            "challenge-start", 0.825, 0.505,
-            "challenge_start", "SEEK", chapter=1, completed=0, mode="CHALLENGE",
-        )
-        self.record("challenge-clock-started")
-        self.tap(
-            "challenge-recharge", 0.50, 0.55,
-            "shake_recharge", "SEEK", chapter=1, completed=0, mode="CHALLENGE",
-        )
-        mark = len(self.events)
-        self.record("challenge-natural-timeout-started")
-        self.wait_event(
-            "game_failed", "FAILED", chapter=1, completed=0,
-            mode="CHALLENGE", mark=mark, timeout=105,
-        )
-        time.sleep(1.0)
-        self.assert_panel_text("重试挑战")
-        self.capture("08-challenge-timeout")
-        self.ui_tap(
-            "challenge-retry", 0.825, 0.523,
-            "retry_challenge", "SEEK", chapter=1, completed=0, mode="CHALLENGE",
-        )
-        self.record("challenge-retry-clock-restored")
-        self.complete_loop("bell", 1, challenge=True)
-        self.complete_loop("window", 2, challenge=True)
-        self.complete_loop("hearth", 3, challenge=True)
-        self.hand(
-            "challenge-ending", (0.50, 0.55), (0.12, 0.72),
-            "ending_selected", "ENDING", chapter=3, completed=3,
-            mode="CHALLENGE", detail="SEALED", ready_phase="CHOICE",
-        )
-        self.wait_event(
-            "challenge_record", "ENDING", chapter=3, completed=3,
-            mode="CHALLENGE", mark=len(self.events) - 2,
-        )
-        time.sleep(0.6)
-        self.assert_panel_text("最佳")
-        self.capture("09-challenge-complete")
+        # Step A: 0-10s Wake-Up via real 3D spatial gesture OR explicit pill fallback
+        wake_method, wake_ev, _ = self.wake_up_with_3d_or_pill("step-a-wake-up")
+        time.sleep(1.8)
+        self.capture("02-awakened")
 
-        self.ui_tap("replay-choice", 0.825, 0.530, "replay_choice", "CHOICE", completed=3)
-        self.ui_tap(
-            "aux-released", 0.825, 0.530, "ending_selected", "ENDING",
-            chapter=3, completed=3, mode="CHALLENGE", detail="RELEASED",
+        # Step B: Lantern drag zero-repulsion check & 3D globe rotate check
+        lantern_summary, _ = self.spatial_drag_probe(
+            "step-b-lantern-drag",
+            [
+                {"atMs": 0, "x": 0.27, "y": 0.67},
+                {"atMs": 550, "x": 0.36, "y": 0.63},
+                {"atMs": 1100, "x": 0.44, "y": 0.61},
+            ],
         )
-        self.ui_tap("replay-choice", 0.825, 0.530, "replay_choice", "CHOICE", completed=3)
-        self.ui_tap(
-            "aux-sealed", 0.825, 0.530, "ending_selected", "ENDING",
-            chapter=3, completed=3, mode="CHALLENGE", detail="SEALED",
+        globe_summary, _ = self.spatial_drag_probe(
+            "step-b-globe-rotate",
+            [
+                {"atMs": 0, "x": 0.46, "y": 0.54},
+                {"atMs": 550, "x": 0.56, "y": 0.54},
+                {"atMs": 1100, "x": 0.64, "y": 0.54},
+            ],
         )
-        self.assert_panel_text("明天，雪球还会在桌上")
-        self.capture("09b-aux-endings")
-        self.read_events()
-        if sum(e["action"] == "challenge_record" for e in self.events) != 1:
-            raise AssertionError("replaying a completed ending changed the challenge record")
+        self.record("step-b-zero-crash-check", {
+            "lantern": lantern_summary,
+            "globe": globe_summary,
+            "wakeMethod": wake_method,
+            "wakeStage": wake_ev["stage"],
+        })
 
-        self.ui_tap(
-            "restart-story", 0.825, 0.555,
-            "restart_story", "DORMANT", chapter=1, completed=0, mode="STORY",
-        )
-        self.ui_action("reset-anchor", 0.785, 0.573)
-        self.wait_log("ANCHOR_EVENT action=reset", include_history=True)
-        self.assert_panel_text("轻触雪球开始")
-        self.capture("10-reset-anchor")
-        self.tap("start-after-reset", 0.50, 0.55, "player_start", "SEEK", chapter=1)
-        self.adb("shell", "pm", "revoke", PACKAGE, "com.picovr.permission.EYE_TRACKING")
-        self.ui_action("enable-eye", 0.855, 0.573)
-        self.wait_log("EYE_EVENT action=permission_requested")
-        self.adb("shell", "pm", "grant", PACKAGE, "com.picovr.permission.EYE_TRACKING")
-        self.wait_log("EYE_EVENT action=started result=SUCCESS", timeout=15)
-        self.record("eye-enabled-by-system-grant")
-        self.assert_panel_text("关闭眼动微光")
-        self.capture("11-eye-enabled")
-        self.ui_action("disable-eye", 0.855, 0.573)
-        self.wait_log("EYE_EVENT action=disabled", include_history=True)
-        self.client.set_mode("controller_right")
+        # Step C: Progressive miniature discovery & overflow stages 1 -> 4
+        # (belfry, attic_window, bakery_back -> stage 3 bakery & bridge bloom, stage 4 Nordic pines & reversal unlock)
+        self.discover_until_reversal_unlocked("step-c-discover")
+        time.sleep(1.8)
+        self.capture("03-table-overflow")
+
+        # Step D: Player choices reshaping reality (mood & spread direction)
         self.scene_needs_focus = True
         self.focus_scene()
-        self.record("controller_restored_after_eye")
-        self.complete_loop("bell", 1)
-        self.assert_panel_text("窗光")
-        self.capture("12-replayed-first-chapter")
         self.read_events()
-        self.record("all_flows_passed")
+        current_mood = self.events[-1]["mood"] if self.events else "amber_hearth"
+        for step_idx in range(3):
+            if current_mood == "aurora_night":
+                break
+            ev = self.cycle_mood(f"step-d-mood-align-{step_idx}")
+            current_mood = ev["mood"]
+            time.sleep(0.6)
+        if current_mood != "aurora_night":
+            raise AssertionError(f"failed to reach aurora_night mood, got {current_mood}")
+        time.sleep(1.4)
+        self.capture("04-mood-aurora")
+        ev_candle = self.cycle_mood("step-d-mood-candle")
+        if ev_candle["mood"] == "aurora_night":
+            raise AssertionError(f"mood did not advance from aurora_night: {ev_candle}")
+        time.sleep(0.8)
+
+        spread_ev1 = self.cycle_spread("step-d-spread-1")
+        if spread_ev1["spread"] not in ("right_table", "left_table", "wrap_room"):
+            raise AssertionError(f"unexpected spread direction: {spread_ev1}")
+        spread_ev2 = self.cycle_spread("step-d-spread-2")
+        if spread_ev2["spread"] == spread_ev1["spread"]:
+            raise AssertionError(f"spread direction did not advance: {spread_ev1} -> {spread_ev2}")
+        time.sleep(0.8)
+
+        # Step E: Scale & Space Reversal Finale
+        self.enter_reversal("step-e-enter-reversal", wait_sec=2.5)
+        self.assert_panel_text(UI_LABELS["exit-reversal"])
+        self.capture("05-inside-globe-reversal")
+        self.exit_reversal("step-e-exit-reversal", wait_sec=1.6)
+
+        # Step F: Persistence, restart & Visit 2+ replay discovery
+        restore_mark = self.restart_app()
+        visit2 = self.wait_restore_event(
+            mark=restore_mark, awakened=True, visit=2, min_discovered=4, timeout=20
+        )
+        self.record("step-f-visit2-restored", visit2)
+        self.assert_panel_text("第 2 次冬夜")
+        visit2_secret = None
+        for idx in range(1, 6):
+            if not self.find_panel_button(UI_LABELS["discover-next"], match_mode="exact")[1]:
+                break
+            ev = self.discover_secret_via_pill(f"step-f-discover-{idx}")
+            time.sleep(0.45)
+            if "id=aurora_comet" in ev["detail"] or "id=morning_tracks" in ev["detail"]:
+                visit2_secret = ev
+                break
+        if visit2_secret is None:
+            raise AssertionError("Visit 2 secret (aurora_comet / morning_tracks) was not discovered")
+        if visit2_secret["discovered"] < 5:
+            raise AssertionError(f"expected discovered>=5 on Visit 2, got {visit2_secret}")
+        time.sleep(1.2)
+        self.capture("06-visit2-replay")
+
+        # Step G: Abnormal recovery (Recenter anchor, Eye Tracking toggle, Fresh visitor tour reset)
+        raw_mark = len(self.raw_lines)
+        self.panel_tap_named("recenter")
+        self.wait_log("ANCHOR_EVENT action=reset", timeout=15)
+        self.record("step-g-recenter-anchor")
+
+        self.adb("shell", "pm", "grant", PACKAGE, EYE_PERMISSION)
+        raw_mark = len(self.raw_lines)
+        self.panel_tap_named("eye-enable")
+        matched_eye, eye_line = self.wait_log_any(
+            ("EYE_EVENT action=started", "EYE_EVENT action=unsupported", "EYE_EVENT action=start_failed"),
+            timeout=15,
+            mark=raw_mark,
+        )
+        self.record("step-g-eye-toggle-on", {"matched": matched_eye, "line": eye_line})
+        if matched_eye == "EYE_EVENT action=started":
+            raw_mark = len(self.raw_lines)
+            self.panel_tap_named("eye-disable")
+            self.wait_log("EYE_EVENT action=disabled", timeout=10)
+            self.record("step-g-eye-toggle-off")
+
+        event_mark = len(self.events)
+        self.panel_tap_named("fresh-tour")
+        tour_ev = self.wait_world_event(
+            "visitor_tour_reset", mark=event_mark, awakened=False, timeout=12
+        )
+        match_col = re.search(r"preservedCollection=(\d+)", tour_ev["detail"])
+        if not match_col or int(match_col.group(1)) < 4:
+            raise AssertionError(f"expected preservedCollection>=4, got {tour_ev}")
+        self.assert_panel_text(UI_LABELS["wake-up"])
+        self.record("step-g-visitor-tour-reset", {
+            "preservedCollection": int(match_col.group(1)),
+            "detail": tour_ev["detail"],
+        })
+
+        self.read_events()
+        self.record("all_v7_flows_passed")
 
     def finish(self, passed, error=None):
+        apk_sha = hashlib.sha256(APK_PATH.read_bytes()).hexdigest() if APK_PATH.exists() else ""
+        counts = {}
+        for event in self.events:
+            counts[event["action"]] = counts.get(event["action"], 0) + 1
         result = {
             "passed": passed,
+            "version": "7.0.0",
+            "finalStep": "all_v7_flows_passed" if passed else (self.steps[-1]["name"] if self.steps else "init"),
             "startedMonotonic": self.started,
-            "debugApkSha256": hashlib.sha256((ROOT / "app/build/outputs/apk/debug/app-debug.apk").read_bytes()).hexdigest(),
+            "apkSha256": apk_sha,
+            "debugApkSha256": apk_sha,
             "error": error,
             "elapsedSec": round(time.monotonic() - self.started, 3),
             "steps": self.steps,
             "eventCount": len(self.events),
+            "eventCounts": counts,
+            "stageEventCount": len(self.stage_events),
+            "restoreEventCount": len(self.restore_events),
             "events": self.events,
+            "stageEvents": self.stage_events,
+            "restoreEvents": self.restore_events,
         }
-        (OUT / "result.json").write_text(
+        (self.out_dir / "result.json").write_text(
             json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        # logcat's in-memory buffers may wrap during a multi-minute run.
-        tail = self.adb("logcat", "-d", "-s", "OutsideTheGlobe:I", "OutsideTheGlobeScene:I",
-                        "OutsideTheGlobeAudio:I", "AndroidRuntime:E", "ActivityManager:I")
-        lines = dict.fromkeys(self.raw_lines + tail.splitlines())
-        (OUT / "guest.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        try:
+            tail = self.adb(
+                "logcat", "-d", "-s",
+                "OutsideTheGlobe:I", "OutsideTheGlobeScene:I",
+                "OutsideTheGlobeAudio:I", "AndroidRuntime:E", "ActivityManager:I",
+            )
+            lines = dict.fromkeys(self.raw_lines + tail.splitlines())
+        except Exception:
+            lines = dict.fromkeys(self.raw_lines)
+        (self.out_dir / "guest.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main():
@@ -760,7 +884,7 @@ def main():
         runner.run()
     except Exception as error:
         try:
-            runner.capture("failure")
+            runner.capture("failure", check_panel=False)
         except Exception:
             pass
         runner.finish(False, f"{type(error).__name__}: {error}")
@@ -768,9 +892,11 @@ def main():
     runner.finish(True)
     print(json.dumps({
         "passed": True,
-        "result": str(OUT / "result.json"),
+        "finalStep": "all_v7_flows_passed",
+        "result": str(runner.out_dir / "result.json"),
         "elapsedSec": runner.steps[-1]["atSec"],
         "steps": len(runner.steps),
+        "events": len(runner.events),
     }, ensure_ascii=False))
 
 

@@ -3,7 +3,15 @@ package com.hankguo.outsidetheglobe.content
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.hankguo.outsidetheglobe.world.DayPeriod
+import com.hankguo.outsidetheglobe.world.SnowGlobeWorld
+import com.hankguo.outsidetheglobe.world.SpreadDirection
+import com.hankguo.outsidetheglobe.world.WinterMood
+import com.hankguo.outsidetheglobe.world.WorldStore
+import com.hankguo.outsidetheglobe.world.WorldViewMode
+import com.pico.spatial.core.math.Vector3
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,156 +20,173 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class GameStoreInstrumentedTest {
     @Test
-    fun sharedPreferencesRoundTripRestoresMidChapterState() {
+    fun fullWorldSnapshotRoundTripRestoresState() {
         withStore { store ->
-            val game = SnowGlobeGame()
-            game.tapGlobe(100L)
-            revealCurrent(game)
-            returnCurrent(game)
-            store.save(game, 500L)
+            val world = SnowGlobeWorld(DayPeriod.NIGHT)
+            world.wakeUp("tap")
+            world.applyShake(1.0f) // discovers belfry
+            world.moveLanternTo(Vector3(-0.045f, 0.195f, 0.08f)) // discovers attic_window
+            world.rotateGlobeBy(152f) // discovers bakery_back
+            world.setMood(WinterMood.AURORA_NIGHT)
+            world.setSpreadDirection(SpreadDirection.LEFT_TABLE)
+            assertTrue(world.isReversalUnlocked)
+            assertTrue(world.toggleReversal()) // enters INSIDE_GLOBE + discovers reversal_heart
+            store.save(world)
 
-            val restored = SnowGlobeGame()
-            restored.restore(store.load()!!, 1_000L)
-            assertEquals(GamePhase.WIND, restored.phase)
-            assertEquals("bell", restored.currentMemory.id)
-            assertEquals(0, restored.completedCount)
-            assertTrue(restored.currentMemoryReturned)
+            val snap = store.load()!!
+            val collection = store.loadCollectionIds()
+            val restored = SnowGlobeWorld(DayPeriod.DUSK)
+            restored.restore(snap, collection)
 
-            windCurrent(restored)
-            assertEquals(GamePhase.SEEK, restored.phase)
-            assertEquals(1, restored.completedCount)
+            assertTrue(restored.awakened)
+            assertEquals(WinterMood.AURORA_NIGHT, restored.mood)
+            assertEquals(SpreadDirection.LEFT_TABLE, restored.spreadDirection)
+            assertEquals(WorldViewMode.INSIDE_GLOBE, restored.viewMode)
+            assertEquals(1, restored.completedReversals)
+            assertEquals(152f, restored.globeYawDeg, 1e-2f)
+            assertEquals(-0.045f, restored.lanternOffset.x, 1e-4f)
+            assertEquals(0.195f, restored.lanternOffset.y, 1e-4f)
+            assertEquals(0.08f, restored.lanternOffset.z, 1e-4f)
+            assertTrue(restored.discoveredIds.contains("belfry"))
+            assertTrue(restored.discoveredIds.contains("attic_window"))
+            assertTrue(restored.discoveredIds.contains("bakery_back"))
+            assertTrue(restored.discoveredIds.contains("reversal_heart"))
+            assertTrue(restored.collectionIds.containsAll(restored.discoveredIds))
         }
     }
 
     @Test
-    fun endingUnlockAndChallengeRemainingTimeSurviveReload() {
+    fun lifetimeCollectionAndVisitsSurviveFreshVisitorTour() {
         withStore { store ->
-            val game = SnowGlobeGame()
-            game.tapGlobe(0L)
-            repeat(3) {
-                revealCurrent(game)
-                returnCurrent(game)
-                windCurrent(game)
-            }
-            game.chooseEnding(Ending.RELEASED, 1_000L)
-            store.save(game, 1_000L)
+            val world = SnowGlobeWorld(DayPeriod.DUSK)
+            world.wakeUp("tap")
+            world.applyShake(0.9f) // belfry
+            world.moveLanternTo(Vector3(-0.045f, 0.195f, 0.08f)) // attic_window
+            world.beginNewVisit(DayPeriod.NIGHT)
+            assertEquals(2, world.visitCount)
+            assertTrue(world.discoverSecret("aurora_comet", "tap"))
+            store.save(world)
 
-            val restored = SnowGlobeGame()
-            restored.restore(store.load()!!, 2_000L)
-            assertEquals(GamePhase.ENDING, restored.phase)
-            assertEquals(Ending.RELEASED, restored.ending)
-            assertEquals(1, restored.completedRuns)
-            assertTrue(restored.startChallenge(3_000L))
-            restored.tick(33_000L)
-            store.save(restored, 33_000L)
+            world.startFreshVisitorTour()
+            assertFalse(world.awakened)
+            assertTrue(world.discoveredIds.isEmpty())
+            assertEquals(WorldViewMode.TABLETOP, world.viewMode)
+            assertEquals(2, world.visitCount)
+            assertTrue(world.collectionIds.contains("belfry"))
+            assertTrue(world.collectionIds.contains("attic_window"))
+            assertTrue(world.collectionIds.contains("aurora_comet"))
+            store.save(world)
 
-            val challenge = SnowGlobeGame()
-            challenge.restore(store.load()!!, 40_000L)
-            assertEquals(GameMode.CHALLENGE, challenge.mode)
-            assertEquals(60_000L, challenge.remainingChallengeMs)
-            challenge.tick(40_000L)
-            assertEquals(60_000L, challenge.remainingChallengeMs)
+            val restored = SnowGlobeWorld()
+            restored.restore(store.load()!!, store.loadCollectionIds())
+            assertFalse(restored.awakened)
+            assertTrue(restored.discoveredIds.isEmpty())
+            assertEquals(2, restored.visitCount)
+            assertTrue(restored.collectionIds.contains("aurora_comet"))
+            assertTrue(restored.collectionIds.contains("belfry"))
         }
     }
 
     @Test
-    fun corruptSnapshotReturnsNullInsteadOfCrashing() {
+    fun visitCounterIncrementsOnlyAfterAwakenedSession() {
+        withStore { store ->
+            val world = SnowGlobeWorld(DayPeriod.MORNING)
+            world.beginNewVisit(DayPeriod.NIGHT)
+            assertEquals(1, world.visitCount)
+
+            world.wakeUp("tap")
+            store.save(world)
+
+            val visitTwo = SnowGlobeWorld()
+            visitTwo.restore(store.load()!!, store.loadCollectionIds())
+            visitTwo.beginNewVisit(DayPeriod.NIGHT)
+            assertEquals(2, visitTwo.visitCount)
+            store.save(visitTwo)
+
+            val visitThree = SnowGlobeWorld()
+            visitThree.restore(store.load()!!, store.loadCollectionIds())
+            visitThree.beginNewVisit(DayPeriod.MORNING)
+            assertEquals(3, visitThree.visitCount)
+            assertTrue(visitThree.bonusChimeLayerUnlocked)
+        }
+    }
+
+    @Test
+    fun corruptPreferencesGracefullyReturnNullOrDefaults() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val name = "game-store-corrupt-${System.nanoTime()}"
+        val name = "world-store-corrupt-${System.nanoTime()}"
         try {
-            context.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
-                .putInt("schema", 1)
-                .putString("phase", "NOT_A_PHASE")
+            val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+            prefs.edit()
+                .putInt("schema", WorldStore.SCHEMA)
+                .putString("view_mode", "NOT_A_VIEW_MODE")
                 .commit()
-            assertNull(GameStore(context, name).load())
+            assertNull(WorldStore(context, name).load())
+
+            // Schema mismatch also returns null cleanly
+            prefs.edit()
+                .putInt("schema", 1)
+                .putString("view_mode", WorldViewMode.TABLETOP.name)
+                .commit()
+            assertNull(WorldStore(context, name).load())
+
+            // Unknown mood/spread/NaN coordinates fall back safely
+            prefs.edit()
+                .putInt("schema", WorldStore.SCHEMA)
+                .putBoolean("awakened", true)
+                .putString("mood", "invalid_mood")
+                .putString("spread_direction", "invalid_spread")
+                .putString("view_mode", WorldViewMode.TABLETOP.name)
+                .putFloat("globe_yaw_deg", Float.NaN)
+                .putFloat("lantern_x", Float.POSITIVE_INFINITY)
+                .commit()
+            val recovered = WorldStore(context, name).load()!!
+            assertEquals(WinterMood.AMBER_HEARTH, recovered.mood)
+            assertEquals(SpreadDirection.WRAP_ROOM, recovered.spreadDirection)
+            assertEquals(0f, recovered.globeYawDeg, 1e-4f)
+            assertEquals(SnowGlobeWorld.LANTERN_HOME.x, recovered.lanternOffset.x, 1e-4f)
         } finally {
             context.deleteSharedPreferences(name)
         }
     }
 
     @Test
-    fun spatialPermissionPromptIsMarkedOnlyOnce() {
+    fun anchorUuidAndPlaneFlagPersistAndClear() {
         withStore { store ->
-            assertEquals(false, store.hasRequestedSpatialPermission())
-            store.markSpatialPermissionRequested()
-            store.markSpatialPermissionRequested()
-            assertTrue(store.hasRequestedSpatialPermission())
-        }
-    }
-
-    @Test
-    fun anchorSupportSourceSurvivesSaveAndReset() {
-        withStore { store ->
-            assertEquals(false, store.anchorHasPlane())
-            store.saveAnchorUuid("fallback-anchor", hasTablePlane = false)
-            assertEquals(false, store.anchorHasPlane())
-            store.saveAnchorUuid("table-anchor", hasTablePlane = true)
+            assertNull(store.loadAnchorUuid())
+            assertFalse(store.anchorHasPlane())
+            store.saveAnchorUuid("anchor-fallback", hasTablePlane = false)
+            assertEquals("anchor-fallback", store.loadAnchorUuid())
+            assertFalse(store.anchorHasPlane())
+            store.saveAnchorUuid("anchor-plane", hasTablePlane = true)
+            assertEquals("anchor-plane", store.loadAnchorUuid())
             assertTrue(store.anchorHasPlane())
             store.clearAnchorUuid()
             assertNull(store.loadAnchorUuid())
-            assertEquals(false, store.anchorHasPlane())
-        }
-    }
-
-    private fun withStore(block: (GameStore) -> Unit) {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val name = "game-store-test-${System.nanoTime()}"
-        try {
-            block(GameStore(context, name))
-        } finally {
-            context.deleteSharedPreferences(name)
+            assertFalse(store.anchorHasPlane())
         }
     }
 
     @Test
-    fun replayAfterChallengeCompletionIsUntimedAcrossProcessDeath() {
+    fun spatialAndEyePermissionFlagsPersist() {
         withStore { store ->
-            val game = SnowGlobeGame()
-            game.tapGlobe(0L)
-            repeat(2) { run ->
-                if (run == 1) assertTrue(game.startChallenge(0L))
-                repeat(3) {
-                    revealCurrent(game)
-                    returnCurrent(game)
-                    windCurrent(game)
-                }
-                assertTrue(game.chooseEnding(Ending.SEALED, 89_999L))
-            }
-            assertTrue(game.replayChoice(90_000L))
-            store.save(game, 95_000L)
-            val restored = SnowGlobeGame()
-            restored.restore(store.load()!!, 100_000L)
-            restored.tick(190_000L)
-            assertEquals(GamePhase.CHOICE, restored.phase)
-            assertTrue(restored.chooseEnding(Ending.RELEASED, 190_001L))
-            assertEquals(89_999L, restored.bestChallengeMs)
+            assertFalse(store.hasRequestedSpatialPermission())
+            assertFalse(store.hasRequestedEyePermission())
+            store.markSpatialPermissionRequested()
+            assertTrue(store.hasRequestedSpatialPermission())
+            assertFalse(store.hasRequestedEyePermission())
+            store.markEyePermissionRequested()
+            assertTrue(store.hasRequestedEyePermission())
         }
     }
 
-    private fun revealCurrent(game: SnowGlobeGame) {
-        assertTrue(game.beginDrag(DragTarget.LANTERN))
-        game.dragLanternBy(delta(game.lanternPosition, game.currentMemory.position))
-        game.endDrag(DragTarget.LANTERN, 0L)
-        assertEquals(GamePhase.RETURN, game.phase)
-    }
-
-    private fun returnCurrent(game: SnowGlobeGame) {
-        assertTrue(game.beginDrag(DragTarget.MEMORY))
-        game.dragMemoryBy(delta(game.memoryPosition, SnowGlobeGame.GLOBE_CENTER))
-        game.endDrag(DragTarget.MEMORY, 0L)
-        assertEquals(GamePhase.WIND, game.phase)
-    }
-
-    private fun windCurrent(game: SnowGlobeGame) {
-        assertTrue(game.beginDrag(DragTarget.MUSIC_BOX))
-        val stroke = when (game.chapterIndex) {
-            2 -> com.pico.spatial.core.math.Vector3(0f, 0.26f, 0f)
-            1 -> com.pico.spatial.core.math.Vector3(if (game.sweepRight) 0.26f else -0.26f, 0f, 0f)
-            else -> com.pico.spatial.core.math.Vector3(0.26f, 0f, 0f)
+    private fun withStore(block: (WorldStore) -> Unit) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "world-store-test-${System.nanoTime()}"
+        try {
+            block(WorldStore(context, name))
+        } finally {
+            context.deleteSharedPreferences(name)
         }
-        game.windMusicBoxBy(stroke)
     }
-
-    private fun delta(from: com.pico.spatial.core.math.Vector3, to: com.pico.spatial.core.math.Vector3) =
-        com.pico.spatial.core.math.Vector3(to.x - from.x, to.y - from.y, to.z - from.z)
 }

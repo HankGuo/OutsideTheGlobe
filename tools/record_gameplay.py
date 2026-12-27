@@ -437,7 +437,21 @@ def attach_gameplay_timeline(recorder, result_path):
         raise RuntimeError(f"gameplay result did not pass: {result_path}")
     steps = result.get("steps", [])
     names = {step.get("name") for step in steps}
-    if "all_flows_passed" not in names:
+    if "all_v7_flows_passed" in names:
+        events = result.get("events", [])
+        actions = {e.get("action") for e in events}
+        if not {"wake_up", "secret_discovered", "mood_changed", "view_mode_changed"} <= actions:
+            raise RuntimeError("V7 regression timeline lacks core WORLD_EVENT coverage")
+    elif result.get("scope") == "v7_continuous_showcase":
+        if "story_recording_passed" not in names:
+            raise RuntimeError(f"V7 showcase timeline lacks story_recording_passed marker: {result_path}")
+        events = result.get("events", [])
+        actions = {e.get("action") for e in events}
+        if not {"wake_up", "secret_discovered", "mood_changed", "view_mode_changed"} <= actions:
+            raise RuntimeError("V7 showcase timeline lacks core WORLD_EVENT coverage")
+        if not any(e.get("action") == "view_mode_changed" and e.get("view") == "INSIDE_GLOBE" for e in events):
+            raise RuntimeError("V7 showcase timeline lacks INSIDE_GLOBE reversal")
+    elif "all_flows_passed" not in names:
         story_names = {"player-start", "reveal-bell-c1", "return-bell-c1", "wind-c1",
                        "reveal-window-c2", "return-window-c2", "wind-c2",
                        "reveal-hearth-c3", "return-hearth-c3", "wind-c3",

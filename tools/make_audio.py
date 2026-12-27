@@ -173,10 +173,49 @@ def make_bloom_chord() -> np.ndarray:
     return add_stereo_like_reverb(buf, mix=0.42)
 
 
+def make_secret_chime() -> np.ndarray:
+    """1.8s warm intimate music-box discovery motif when a miniature window/secret awakens."""
+    dur = 1.8
+    n = int(SR * dur)
+    buf = np.zeros(n, dtype=np.float64)
+    # Tender ascending major-9th celesta motif (C5 -> E5 -> G5 -> D6)
+    notes = [
+        (0.00, 523.25, 1.1, 0.21),
+        (0.11, 659.25, 1.1, 0.20),
+        (0.22, 783.99, 1.2, 0.22),
+        (0.35, 1174.66, 1.3, 0.19),
+    ]
+    for onset, freq, ndur, amp in notes:
+        sig = celesta_note(freq, ndur, amp)
+        s0 = int(onset * SR)
+        end = min(n, s0 + len(sig))
+        buf[s0:end] += sig[: end - s0]
+    return add_stereo_like_reverb(buf, mix=0.40)
+
+
+def make_mood_shift() -> np.ndarray:
+    """1.4s delicate crystalline brass-lantern chime when shifting winter mood or gaze hover."""
+    dur = 1.4
+    n = int(SR * dur)
+    buf = np.zeros(n, dtype=np.float64)
+    notes = [
+        (0.00, 880.00, 0.9, 0.17),
+        (0.09, 1318.51, 1.1, 0.16),
+    ]
+    for onset, freq, ndur, amp in notes:
+        sig = celesta_note(freq, ndur, amp)
+        s0 = int(onset * SR)
+        end = min(n, s0 + len(sig))
+        buf[s0:end] += sig[: end - s0]
+    return add_stereo_like_reverb(buf, mix=0.35)
+
+
 def main() -> None:
     write_wav_mono(AUDIO_DIR / "winter_loop.wav", make_winter_loop())
     write_wav_mono(AUDIO_DIR / "shake_chime.wav", make_shake_chime())
     write_wav_mono(AUDIO_DIR / "bloom_chord.wav", make_bloom_chord())
+    write_wav_mono(AUDIO_DIR / "secret_chime.wav", make_secret_chime())
+    write_wav_mono(AUDIO_DIR / "mood_shift.wav", make_mood_shift())
 
 
 if __name__ == "__main__":
